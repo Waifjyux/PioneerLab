@@ -1,6 +1,6 @@
 package de.waifjyux.satisfactorycalculator.backend.recipe.recipes;
 
-import de.waifjyux.satisfactorycalculator.backend.recipe.MachineRecipe;
+import de.waifjyux.satisfactorycalculator.backend.recipe.GeneratorFuel;
 import de.waifjyux.satisfactorycalculator.backend.recipe.Recipe;
 import de.waifjyux.satisfactorycalculator.backend.recipe.Recipe.RecipeThroughput;
 import de.waifjyux.satisfactorycalculator.backend.resource.Resource;
@@ -12,7 +12,7 @@ import java.util.List;
  * One cycle = 1 fuel item / 1 m³ fuel. Per minute values at 100% clock speed (fluids in m³).
  * Consumption per minute = power (MW) * 60 / energy value of the fuel (MJ).
  */
-public enum BiomassBurnerFuels implements MachineRecipe {
+public enum BiomassBurnerFuels implements GeneratorFuel {
 
     // 15 MJ/item
     LEAVES(new Recipe(
