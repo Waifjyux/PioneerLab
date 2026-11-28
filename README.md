@@ -68,6 +68,12 @@ and how it should work, and I review and test the results.
 
 If you find a wrong value, please open an issue.
 
+## License
+
+PioneerLab is licensed under the [GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0). You can use, change
+and share it, but every changed version – also one that only runs as a website – has to be published under the same
+license, so it stays open for everyone.
+
 ## Disclaimer
 
 PioneerLab is a fan project and not affiliated with Coffee Stain Studios. Satisfactory is a trademark of
