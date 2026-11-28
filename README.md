@@ -4,6 +4,10 @@
 
 <h1 align="center">PioneerLab</h1>
 
+<p align="center">
+  <a href="https://pioneer-lab.net"><b>▶ Try it at pioneer-lab.net</b></a>
+</p>
+
 A production planner for **Satisfactory 1.2**, made for **first-time pioneers**. Build your factories on a grid,
 drop machines into them, connect them with belts and pipes and see right away what goes in, what comes out and how
 much power it all needs.
@@ -40,9 +44,10 @@ an optimizing planner like Satisfactory Tools is probably the better fit.
 All game data (items, fluids, 276 recipes, machines, power values, extraction rates, generator fuels) is from
 Satisfactory 1.2 and checked against the game's own `CommunityResources/Docs/en-US.json`.
 
-## Run it
+## Run it yourself
 
-Needs Java 21.
+The easiest way is **[pioneer-lab.net](https://pioneer-lab.net)** – nothing to install. To run it locally you need
+Java 21:
 
 ```bash
 ./mvnw spring-boot:run
