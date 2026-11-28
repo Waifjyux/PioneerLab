@@ -1,71 +1,72 @@
 # PioneerLab
 
-A production calculator for **Satisfactory 1.2**. Plan your factories on a grid, connect machines and see what goes in,
-what comes out and how much power everything needs. Saves are stored as plain json, so they can be shared as a file
-or as text.
+A production planner for **Satisfactory 1.2**. Build your factories on a grid, drop machines into them, connect them
+with belts and pipes and see right away what goes in, what comes out and how much power it all needs.
 
-> Work in progress: the backend (game data, calculations, save format) is in place, the ui is next.
+> Work in progress – the basics work, more features are coming step by step.
 
 ## Features
 
-- **All game data of Satisfactory 1.2**
-  - every item and fluid that is used or produced by a machine
-  - all 276 machine recipes (standard + alternate), one enum per machine
-  - all machines: extractors, production buildings and generators, incl. power values
-  - generator fuels (Biomass Burner, Coal / Fuel Generator, Nuclear Power Plant, Alien Power Augmenter)
-  - resource nodes (impure / normal / pure) and extraction rates per miner / extractor tier
-  - data verified against the game's own `CommunityResources/Docs/en-US.json`
-- **Calculations**
-  - inputs / outputs per minute of a machine group
-  - overclocking (1 % – 250 %) and Somersloops (production amplifier)
-  - power consumption incl. overclock exponent, recipe-dependent power (Particle Accelerator, Converter,
-    Quantum Encoder) and geyser-dependent power (Geothermal Generator)
-  - game settings: recipe cost multiplier and power consumption multiplier
-- **Factories**
-  - machines are connected via connections (belts / pipes) with an amount per minute
-  - factory **inputs** = everything that is consumed but not delivered by another machine
-  - factory **outputs** = everything that is produced but not used by another machine
-  - power balance per factory and per save
-- **Saves** – `FactorySave → Factory → FactoryMachine / Connection`, every part can be converted to / from json
+- **Factories on a grid** – every factory is a box, machines snap into grid cells, connections are drawn as
+  conveyor belts and pipes with 90° corners like in the game
+- **Connect first, pick the recipe later** – connect a miner to a smelter and the smelter picks Iron Ingot by
+  itself; the recipe list only shows recipes that fit the connections
+- **Auto balance** – one click sets the number of machines so everything that comes in is used, optionally with
+  the exact clock speed (e.g. 9 smelters at 92.59 %)
+- **Overclocking and Somersloops** with the correct power formula
+- **Belt and pipe overview** – hover over a belt to see how many belts of each tier you need and how full they are
+- **Alternate recipes** – off, only the ones you unlocked, or all
+- **World settings** – recipe cost and power consumption multipliers (Advanced Game Settings)
+- **Stats** – power used / made per factory and for the whole world, factory inputs and outputs
+- **Save and load** as json text (copy / paste)
+- **Light and dark mode**
 
-## Example
+All game data (items, fluids, 276 recipes, machines, power values, extraction rates, generator fuels) is from
+Satisfactory 1.2 and checked against the game's own `CommunityResources/Docs/en-US.json`.
 
-```java
-FactorySave save = new FactorySave("My World");
-Factory factory = save.addFactory("Iron", 0, 0);
+## Run it
 
-FactoryMachine miner = factory.addMachine(Machines.MINER_MK1);
-miner.setExtractedResource(Resource.IRON_ORE);
-miner.setNodeQuality(ResourceQuality.NORMAL);
-
-FactoryMachine smelter = factory.addMachine(Machines.SMELTER);
-smelter.setRecipe(SmelterRecipes.IRON_INGOT);
-
-factory.connect(miner.getId(), smelter.getId(), Resource.IRON_ORE, 30f);
-
-factory.getOutputs(save.getSettings());   // {IRON_ORE=30.0, IRON_INGOT=30.0}
-save.save(Path.of("my-world.json"));
-```
-
-## Tech stack
-
-- Java 21, Spring Boot 4, Vaadin, Lombok
-- Jackson 3 for json
-
-## Build & run
+Needs Java 21.
 
 ```bash
-./mvnw compile        # build
-./mvnw test           # run tests
 ./mvnw spring-boot:run
 ```
 
+Then open http://localhost:8080. An example world to try out (iron and copper) is in
+`src/test/resources/saves/iron-and-copper.json` – copy the text and paste it via **World → Load (paste text)**.
+
 ## Roadmap
 
-- [ ] Vaadin ui: factory grid, machine and connection editor
-- [ ] belt / pipe limits
-- [ ] recipe lookup / solver ("what do I need for 10 Heavy Modular Frames per minute?")
+- [ ] recipe lookup / planner ("what do I need for 10 Heavy Modular Frames per minute?")
 - [ ] connections between factories
+- [ ] belt / pipe tier per connection with a warning when it is too slow
+- [ ] undo / redo
+- [ ] saves as files and shared sessions
+
+## Hobby project
+
+PioneerLab is a hobby project that I work on in my free time. I plan to keep working on it, but I can't promise
+that it will still be maintained in one or two years. If you want to build on it or keep it alive, feel free to
+fork it.
+
+## AI disclaimer
+
+This project is built together with generative AI (Claude Code). To be clear about who did what:
+
+**Me** – I'm a backend developer. I planned the project and its structure and wrote the core backend: the machine /
+recipe model with its capability interfaces, the calculations and the overall architecture. I decide what gets built
+and how it should work, and I review and test the results.
+
+**AI** – everything else was written by AI following my plans:
+
+- the complete **frontend** (Vaadin / React ui, styling, icons and sprites)
+- **generating and populating the game data** – recipes, machine stats, power values, fuels and extraction rates,
+  generated from community data and the game's Docs file and checked against the Docs with scripts and tests
+- the **ui specific backend parts** that go beyond the core backend and only exist for the editor: connection
+  handling, machines without a recipe, auto balance, belt / pipe tiers and the alternate recipe settings
+- most of the tests
+
+If you find a wrong value, please open an issue.
 
 ## Disclaimer
 
