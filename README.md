@@ -34,7 +34,7 @@ an optimizing planner like Satisfactory Tools is probably the better fit.
 - **Alternate recipes** – off, only the ones you unlocked, or all
 - **World settings** – recipe cost and power consumption multipliers (Advanced Game Settings)
 - **Stats** – power used / made per factory and for the whole world, factory inputs and outputs
-- **Save and load** as json text (copy / paste)
+- **Save and load** as a file or as text (copy / paste)
 - **Light and dark mode**
 
 All game data (items, fluids, 276 recipes, machines, power values, extraction rates, generator fuels) is from
@@ -49,8 +49,10 @@ Needs Java 21.
 ```
 
 Then open http://localhost:8080. An example world to try out (iron and copper) is in
-`src/test/resources/saves/iron-and-copper.json`, a bigger one with linked factories and power in
-`src/test/resources/saves/example-world.json` – copy the text and paste it via **World → Load (paste text)**.
+`src/test/resources/saves/example.json`, a bigger one with linked factories and power in
+`src/test/resources/saves/example-world.json` – load them via **World → Load** (upload the file or paste the text).
+
+To host it yourself on a server (Docker + automatic HTTPS), see [DEPLOY.md](DEPLOY.md).
 
 ## Roadmap
 

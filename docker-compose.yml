@@ -1,0 +1,42 @@
+# PioneerLab on a vServer: the app + Caddy (HTTPS certificates from Let's Encrypt, request size limit, access log).
+# Settings come from .env (copy .env.example). Start: docker compose up -d --build
+
+services:
+  pioneerlab:
+    build: .
+    restart: unless-stopped
+    environment:
+      PIONEERLAB_LEGAL_NAME: ${LEGAL_NAME:-}
+      PIONEERLAB_LEGAL_ADDRESS: ${LEGAL_ADDRESS:-}
+      PIONEERLAB_LEGAL_EMAIL: ${LEGAL_EMAIL:-}
+      PIONEERLAB_LEGAL_HOSTER: ${LEGAL_HOSTER:-}
+      PIONEERLAB_LEGAL_LOGDAYS: "7"
+      # heap = 75 % of the container memory below; VisitorGuard lets ~1 visitor per 8 MB in
+      JAVA_OPTS: "-XX:MaxRAMPercentage=75 -XX:+ExitOnOutOfMemoryError"
+    volumes:
+      # maintenance.txt goes here (see DEPLOY.md)
+      - ./data:/data
+    # leaves ~1 GB of a 4 GB server for the system and Caddy
+    mem_limit: 3g
+    expose:
+      - "8080"
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      - pioneerlab
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      DOMAIN: ${DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  caddy_data:
+  caddy_config:

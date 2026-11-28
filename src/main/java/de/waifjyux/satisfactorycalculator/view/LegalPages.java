@@ -68,7 +68,7 @@ final class LegalPages {
             page.add(new H2("While you build"));
             page.add(new Paragraph("Your world is kept in the memory of the server for your session (a technically "
                     + "necessary session cookie, JSESSIONID, connects your browser to it). It is not stored on disk, not "
-                    + "shared and deleted 10 minutes after you leave the site. Save it yourself with World → Save (copy text). "
+                    + "shared and deleted 10 minutes after you leave the site. Save it yourself with World → Save (as a file or text). "
                     + "Legal basis: Art. 6 (1) (f) GDPR and § 25 (2) TDDDG (necessary for the service you asked for)."));
 
             page.add(new H2("In your browser"));

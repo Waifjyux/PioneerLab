@@ -44,3 +44,7 @@ vite.generated.ts
 
 ### PioneerLab runtime ###
 maintenance.txt
+
+### Deployment ###
+.env
+data/

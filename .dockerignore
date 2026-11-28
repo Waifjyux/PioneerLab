@@ -1,0 +1,13 @@
+.git
+.idea
+.vscode
+.claude
+target
+node_modules
+data
+src/main/frontend/generated
+src/main/bundles
+vite.generated.ts
+*.iml
+.env
+CLAUDE.md

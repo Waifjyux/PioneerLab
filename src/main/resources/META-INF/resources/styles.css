@@ -732,3 +732,16 @@ html.pl-light {
 .pl-net-even {
     color: var(--lumo-secondary-text-color);
 }
+
+.pl-dialog-hint {
+    display: block;
+    margin: 4px 0 8px;
+    color: var(--lumo-secondary-text-color);
+    font-size: var(--lumo-font-size-s);
+}
+
+.pl-dialog-body {
+    display: flex;
+    flex-direction: column;
+    max-width: 640px;
+}

@@ -25,8 +25,9 @@ public class GameSettings {
     // Space Elevator Deliverable Cost Multiplier (0.25 - 2, 5, 10, 25, 50, 100), not used in calculations yet
     private float spaceElevatorCostMultiplier = 1f;
 
-    // Which alternate recipes can be chosen (in game they are unlocked with hard drives)
-    private AltRecipes altRecipes = AltRecipes.ALL;
+    // Which alternate recipes can be chosen (in game they are unlocked with hard drives). Off by default: PioneerLab
+    // is made for first-time pioneers, who have not unlocked any alternates yet
+    private AltRecipes altRecipes = AltRecipes.NONE;
 
     // Alternate recipes that are unlocked when altRecipes = SELECTED, keys from key(recipe)
     private Set<String> selectedAltRecipes = new TreeSet<>();

@@ -37,7 +37,7 @@ class HelpDialog extends Dialog {
                         "Connect to ports (factory selected) puts what is missing on the input port (top) and what is "
                                 + "left on the output port (bottom). Drag from an output port to the input port of another factory."),
                 step(VaadinIcon.GLOBE, "World",
-                        "World on the right edge: name, game settings, alternate recipes and save / load as text. "
+                        "World on the right edge: name, game settings, alternate recipes and save / load (file or text). "
                                 + "Copy your save, the world is only kept for 10 minutes after you leave."));
         steps.addClassName("pl-help-steps");
 

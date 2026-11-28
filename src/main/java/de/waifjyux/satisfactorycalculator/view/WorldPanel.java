@@ -3,6 +3,14 @@ package de.waifjyux.satisfactorycalculator.view;
 import com.vaadin.flow.component.button.Button;
 import com.vaadin.flow.component.button.ButtonVariant;
 import com.vaadin.flow.component.dialog.Dialog;
+import com.vaadin.flow.component.html.Anchor;
+import com.vaadin.flow.component.html.AttachmentType;
+import com.vaadin.flow.component.upload.Upload;
+import com.vaadin.flow.server.streams.DownloadHandler;
+import com.vaadin.flow.server.streams.DownloadResponse;
+import com.vaadin.flow.server.streams.UploadHandler;
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
 import com.vaadin.flow.component.grid.Grid;
 import com.vaadin.flow.component.grid.GridVariant;
 import com.vaadin.flow.component.html.Div;
@@ -122,11 +130,11 @@ class WorldPanel extends Div {
 
     // For now (dev) a save is a json string to copy / paste, files come later
     private Div buttons() {
-        Button save = new Button("Save (copy text)", VaadinIcon.COPY.create(), e -> saveDialog());
+        Button save = new Button("Save", VaadinIcon.DOWNLOAD.create(), e -> saveDialog());
         save.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
         save.setWidthFull();
 
-        Button load = new Button("Load (paste text)", VaadinIcon.PASTE.create(), e -> loadDialog());
+        Button load = new Button("Load", VaadinIcon.UPLOAD.create(), e -> loadDialog());
         load.setWidthFull();
 
         Button newSave = new Button("New world", VaadinIcon.FILE_ADD.create(), e -> ConfirmDialogs.confirm(
@@ -151,13 +159,25 @@ class WorldPanel extends Div {
 
         Dialog dialog = new Dialog();
         dialog.setHeaderTitle("Save");
-        dialog.add(text);
-        Button copy = new Button("Copy to clipboard", VaadinIcon.COPY.create(), e -> {
+        Span hint = new Span("Download your world as a file or copy the text. Load it again with World → Load.");
+        hint.addClassName("pl-dialog-hint");
+        Div body = new Div(hint, text);
+        body.addClassName("pl-dialog-body");
+        dialog.add(body);
+        Button copy = new Button("Copy text", VaadinIcon.COPY.create(), e -> {
             text.getElement().executeJs("return navigator.clipboard.writeText($0)", json)
                     .then(ok -> Notifications.success("Copied"), error -> Notifications.error("Copy failed, select the text and press Ctrl+C"));
         });
-        copy.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
-        dialog.getFooter().add(new Button("Close", e -> dialog.close()), copy);
+        // the file is made from the save at the moment of the click
+        String fileName = fileName(state.getSave().getName());
+        Anchor download = new Anchor(DownloadHandler.fromInputStream(event -> {
+            byte[] bytes = json.getBytes(StandardCharsets.UTF_8);
+            return new DownloadResponse(new ByteArrayInputStream(bytes), fileName, "application/json", bytes.length);
+        }), AttachmentType.DOWNLOAD, "");
+        Button downloadButton = new Button("Download file", VaadinIcon.DOWNLOAD.create());
+        downloadButton.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
+        download.add(downloadButton);
+        dialog.getFooter().add(new Button("Close", e -> dialog.close()), copy, download);
         dialog.open();
         text.getElement().executeJs("setTimeout(() => this.inputElement.select(), 100)");
     }
@@ -172,7 +192,25 @@ class WorldPanel extends Div {
 
         Dialog dialog = new Dialog();
         dialog.setHeaderTitle("Load");
-        dialog.add(text);
+
+        // a .json file from "Download file" (read in memory, at most the size of a pasted save)
+        Upload upload = new Upload(UploadHandler.inMemory((metadata, bytes) -> {
+            if (loadJson(new String(bytes, StandardCharsets.UTF_8))) {
+                dialog.close();
+            }
+        }));
+        upload.setAcceptedFileTypes(".json", "application/json", "text/plain");
+        upload.setMaxFiles(1);
+        upload.setMaxFileSize(SaveLimits.MAX_SAVE_TEXT);
+        upload.setDropLabel(new Span("Drop a PioneerLab file here"));
+        upload.setUploadButton(new Button("Upload file", VaadinIcon.UPLOAD.create()));
+        upload.addFileRejectedListener(e -> Notifications.error("Only PioneerLab .json files up to 2 MB"));
+        upload.setWidthFull();
+        Span or = new Span("or paste the text:");
+        or.addClassName("pl-dialog-hint");
+        Div body = new Div(upload, or, text);
+        body.addClassName("pl-dialog-body");
+        dialog.add(body);
         Button load = new Button("Load", VaadinIcon.UPLOAD.create(), e -> {
             if (loadJson(text.getValue())) {
                 dialog.close();
@@ -184,9 +222,16 @@ class WorldPanel extends Div {
         text.focus();
     }
 
+    // "Iron and Copper" -> "pioneerlab-iron-and-copper.json"
+    static String fileName(String worldName) {
+        String name = worldName == null ? "" : worldName.toLowerCase(java.util.Locale.ROOT)
+                .replaceAll("[^a-z0-9]+", "-").replaceAll("(^-+|-+$)", "");
+        return "pioneerlab-" + (name.isEmpty() ? "world" : name) + ".json";
+    }
+
     private boolean loadJson(String json) {
         if (json == null || json.isBlank()) {
-            Notifications.error("Paste a save first");
+            Notifications.error("Upload a file or paste a save first");
             return false;
         }
         if (json.length() > SaveLimits.MAX_SAVE_TEXT) {

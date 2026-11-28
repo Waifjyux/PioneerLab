@@ -236,7 +236,10 @@ class FactorySaveTest {
         FactoryMachine constructor = factory.addMachine(Machines.CONSTRUCTOR);
         factory.connect(smelter.getId(), constructor.getId(), Resource.IRON_INGOT, settings);
 
-        // default: all alternates
+        // default for first-time pioneers: no alternates
+        assertEquals(GameSettings.AltRecipes.NONE, settings.getAltRecipes());
+        assertFalse(factory.getMatchingRecipes(constructor.getId(), settings).contains(ConstructorRecipes.ALT_CAST_SCREWS));
+        settings.setAltRecipes(GameSettings.AltRecipes.ALL);
         assertTrue(factory.getMatchingRecipes(constructor.getId(), settings).contains(ConstructorRecipes.ALT_CAST_SCREWS));
 
         settings.setAltRecipes(GameSettings.AltRecipes.NONE);
@@ -366,7 +369,7 @@ class FactorySaveTest {
     @Test
     void exampleSaveHasNoProblems() throws Exception {
         String json;
-        try (var in = getClass().getResourceAsStream("/saves/iron-and-copper.json")) {
+        try (var in = getClass().getResourceAsStream("/saves/example.json")) {
             json = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
         }
         FactorySave save = FactorySave.fromJson(json);
@@ -390,7 +393,7 @@ class FactorySaveTest {
     // edited / broken saves must not get in (they would break the page later), the examples are fine
     @Test
     void brokenSavesAreRefused() throws Exception {
-        for (String file : List.of("/saves/iron-and-copper.json", "/saves/example-world.json")) {
+        for (String file : List.of("/saves/example.json", "/saves/example-world.json")) {
             try (var in = getClass().getResourceAsStream(file)) {
                 FactorySave ok = FactorySave.fromJson(new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8));
                 assertNull(SaveLimits.problem(ok), file);
