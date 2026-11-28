@@ -10,6 +10,8 @@ import com.vaadin.flow.component.html.AnchorTarget;
 import com.vaadin.flow.component.html.Div;
 import com.vaadin.flow.component.html.Span;
 import com.vaadin.flow.component.icon.VaadinIcon;
+import de.waifjyux.satisfactorycalculator.Maintenance;
+import de.waifjyux.satisfactorycalculator.backend.ui.AppVersion;
 import de.waifjyux.satisfactorycalculator.backend.ui.Factory;
 import de.waifjyux.satisfactorycalculator.backend.ui.FactorySave;
 import de.waifjyux.satisfactorycalculator.backend.ui.GameSettings;
@@ -38,6 +40,11 @@ class TopBar extends Div {
     private final Span buildings = stat();
     private final Span alternates = stat();
     private final Button theme = new Button();
+    // announced maintenance: yellow "!" + countdown (Maintenance), checked once a minute by polling
+    private final Span maintenance = new Span();
+    private Maintenance.Announcement shownMaintenance;
+    private final Button undo = new Button(VaadinIcon.ROTATE_LEFT.create());
+    private final Button redo = new Button(VaadinIcon.ROTATE_RIGHT.create());
     private boolean light;
 
     TopBar(CalculatorState state) {
@@ -49,8 +56,11 @@ class TopBar extends Div {
         logo.addClassName("pl-topbar-logo");
         Span title = new Span("PioneerLab");
         title.addClassName("pl-topbar-title");
+        Span appVersion = new Span("v" + AppVersion.CURRENT);
+        appVersion.addClassName("pl-topbar-version");
+        appVersion.getElement().setAttribute("title", "PioneerLab version, saves of another version may not load correctly");
         worldName.addClassName("pl-topbar-world");
-        Div brand = new Div(logo, title, separator(), worldName);
+        Div brand = new Div(logo, title, appVersion, separator(), worldName);
         brand.addClassName("pl-topbar-brand");
 
         Div stats = new Div(
@@ -75,20 +85,79 @@ class TopBar extends Div {
         github.addClassName("pl-topbar-link");
         github.getElement().setAttribute("title", "PioneerLab on GitHub");
 
-        Div actions = new Div(version, theme, github);
+        undo.addThemeVariants(ButtonVariant.LUMO_TERTIARY, ButtonVariant.LUMO_ICON);
+        undo.setTooltipText("Undo (Ctrl+Z)");
+        undo.addClickListener(e -> CalculatorView.history(state, false));
+        redo.addThemeVariants(ButtonVariant.LUMO_TERTIARY, ButtonVariant.LUMO_ICON);
+        redo.setTooltipText("Redo (Ctrl+Y)");
+        redo.addClickListener(e -> CalculatorView.history(state, true));
+
+        Button help = new Button(VaadinIcon.QUESTION_CIRCLE_O.create(), e -> new HelpDialog().open());
+        help.addThemeVariants(ButtonVariant.LUMO_TERTIARY, ButtonVariant.LUMO_ICON);
+        help.setTooltipText("How it works");
+
+        maintenance.addClassName("pl-maintenance");
+        maintenance.setVisible(false);
+        Div actions = new Div(maintenance, undo, redo, separator(), version, help, theme, github);
         actions.addClassName("pl-topbar-actions");
 
         add(brand, stats, actions);
-        state.addListener(change -> update());
+        state.addListener(this, change -> update());
         update();
         updateThemeButton();
     }
 
     @Override
     protected void onAttach(AttachEvent event) {
+        // no push: the browser asks once a minute, so a new announcement shows up without a click
+        event.getUI().setPollInterval(60_000);
+        event.getUI().addPollListener(e -> updateMaintenance());
+        updateMaintenance();
         // the theme the user chose last time in this browser
         getElement().executeJs("try { return localStorage.getItem('pl-theme') } catch (e) { return null }")
                 .then(String.class, value -> setLight("light".equals(value), false));
+        // the help opens by itself on the first visit of a browser
+        getElement().executeJs("try { const seen = localStorage.getItem('pl-help-seen'); "
+                        + "localStorage.setItem('pl-help-seen', '1'); return !seen } catch (e) { return false }")
+                .then(Boolean.class, first -> {
+                    if (Boolean.TRUE.equals(first)) {
+                        new HelpDialog().open();
+                    }
+                });
+    }
+
+    private void updateMaintenance() {
+        Maintenance.Announcement a = Maintenance.visible();
+        if (java.util.Objects.equals(a, shownMaintenance)) {
+            return;
+        }
+        shownMaintenance = a;
+        maintenance.setVisible(a != null);
+        if (a == null) {
+            return;
+        }
+        String time = java.time.format.DateTimeFormatter.ofPattern("HH:mm")
+                .format(a.at().atZone(java.time.ZoneId.systemDefault()));
+        maintenance.removeAll();
+        Span mark = new Span("!");
+        mark.addClassName("pl-maintenance-mark");
+        Span countdown = new Span();
+        countdown.addClassName("pl-countdown");
+        maintenance.add(mark, new Span(a.message() + " in"), countdown);
+        maintenance.getElement().setAttribute("title", a.message() + ": PioneerLab restarts at " + time
+                + " (server time). Copy your world before (World → Save), it is lost then.");
+        // the countdown runs in the browser (time left, so a wrong clock on the pc does not matter)
+        long leftMs = java.time.Duration.between(java.time.Instant.now(), a.at()).toMillis();
+        maintenance.getElement().executeJs("const el = this; clearInterval(el._plTimer); const end = Date.now() + $0;"
+                + "const tick = () => { const s = Math.max(0, Math.round((end - Date.now()) / 1000));"
+                + " const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60;"
+                + " const text = (h > 0 ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0');"
+                + " const c = el.querySelector('.pl-countdown'); if (c) { c.textContent = text; } };"
+                + "tick(); el._plTimer = setInterval(tick, 1000);", leftMs);
+        if (leftMs < 15 * 60_000) {
+            Notifications.warning(a.message() + " in " + Math.max(1, leftMs / 60_000)
+                    + " minutes: copy your world now (World → Save)");
+        }
     }
 
     private void setLight(boolean light, boolean remember) {
@@ -110,6 +179,8 @@ class TopBar extends Div {
     }
 
     private void update() {
+        undo.setEnabled(state.canUndo());
+        redo.setEnabled(state.canRedo());
         FactorySave save = state.getSave();
         GameSettings settings = save.getSettings();
         worldName.setText(save.getName() == null || save.getName().isBlank() ? "Unnamed world" : save.getName());

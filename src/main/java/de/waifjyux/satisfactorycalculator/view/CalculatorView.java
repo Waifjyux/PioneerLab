@@ -1,6 +1,10 @@
 package de.waifjyux.satisfactorycalculator.view;
 
 import com.vaadin.flow.component.html.Div;
+import com.vaadin.flow.component.html.H2;
+import com.vaadin.flow.component.html.Paragraph;
+import com.vaadin.flow.server.VaadinSession;
+import de.waifjyux.satisfactorycalculator.VisitorGuard;
 import com.vaadin.flow.router.PageTitle;
 import com.vaadin.flow.router.Route;
 import de.waifjyux.satisfactorycalculator.backend.machine.MachineQualityPowerProduction;
@@ -51,7 +55,8 @@ public class CalculatorView extends Div {
     private static final List<String> FLUIDS = Arrays.stream(Resource.values())
             .filter(Resource::isFluid).map(Resource::name).toList();
 
-    private final CalculatorState state = new CalculatorState();
+    // per visitor, survives a reload of the page (null when the server is full, see VisitorGuard)
+    private final CalculatorState state;
     private final FactoryGraph graph = new FactoryGraph();
     // counts up with every model, so the client also re-renders when nothing changed (e.g. an undone move)
     private long modelVersion;
@@ -59,6 +64,16 @@ public class CalculatorView extends Div {
     public CalculatorView() {
         setSizeFull();
         addClassName("pl-app");
+        // new visitors wait when the server is full, visitors that already work go on
+        if (VaadinSession.getCurrent().getAttribute(CalculatorState.class) == null && VisitorGuard.isFull()) {
+            state = null;
+            Div busy = new Div(new H2("PioneerLab is busy right now"),
+                    new Paragraph("A lot of people are planning factories at the moment. Please try again in a few minutes."));
+            busy.addClassName("pl-busy");
+            add(busy);
+            return;
+        }
+        state = CalculatorState.forSession();
 
         graph.setSizeFull();
         // top bar, below it the grid with the drawers and the selection bar on top
@@ -72,12 +87,20 @@ public class CalculatorView extends Div {
         graph.onDelete(this::delete);
         graph.onDrop(this::drop);
         graph.onNewFactory(this::newFactory);
+        graph.onHistory(e -> history(state, "redo".equals(e.action())));
 
-        state.addListener(change -> updateGraph());
+        state.addListener(this, change -> updateGraph());
         updateGraph();
     }
 
     // ---------- Graph events ----------
+
+    // undo / redo (keyboard on the grid and the buttons in the top bar)
+    static void history(CalculatorState state, boolean redo) {
+        if (!(redo ? state.redo() : state.undo())) {
+            Notifications.info(redo ? "Nothing to redo" : "Nothing to undo");
+        }
+    }
 
     private void newFactory(FactoryGraph.NewFactoryEvent event) {
         List<Factory> factories = state.getSave().getFactories();
@@ -166,8 +189,8 @@ public class CalculatorView extends Div {
             }
             Notifications.error(problem);
         }
-        // the factory boxes grow / shrink around their machines
-        updateGraph();
+        // the factory boxes grow / shrink around their machines (a move can be undone like every other change)
+        state.dataChanged();
     }
 
     // ---------- Auto setup ----------
@@ -526,10 +549,10 @@ public class CalculatorView extends Div {
         }
 
         String missing = SelectionBar.missingSetting(machine);
-        String title = machine.getMachine().getMachine().getName() + (machine.getQuantity() > 1 ? " × " + machine.getQuantity() : "");
+        String title = machine.getMachine().getMachine().getName();
         boolean selected = Integer.valueOf(index).equals(state.getSelectedFactoryIndex())
                 && Integer.valueOf(machine.getId()).equals(state.getSelectedMachineId());
-        return new FactoryGraph.MachineNode(index, machine.getId(), machine.getMachine().name(), title,
+        return new FactoryGraph.MachineNode(index, machine.getId(), machine.getMachine().name(), title, machine.getQuantity(),
                 missing != null ? missing : SelectionBar.describe(machine), info(machine, settings), missing != null,
                 machine.getX(), machine.getY(), inputs, outputs, machine.isAcceptingAnyItem(), openInputs, openOutputs,
                 selected, problem);

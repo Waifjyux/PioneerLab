@@ -36,7 +36,8 @@ public class FactoryGraph extends ReactAdapterComponent implements HasSize {
     }
 
     // openInputs / openOutputs: machine without recipe yet, resources it can still take / send (null otherwise)
-    public record MachineNode(int factory, int id, String type, String title, String recipe, String info,
+    // title = machine name, quantity = number of machines in the group (shown in front of the name)
+    public record MachineNode(int factory, int id, String type, String title, int quantity, String recipe, String info,
                               boolean missing, double x, double y,
                               List<Port> inputs, List<Port> outputs, boolean acceptsAnyItem,
                               List<String> openInputs, List<String> openOutputs,
@@ -86,6 +87,10 @@ public class FactoryGraph extends ReactAdapterComponent implements HasSize {
     public record DropEvent(String type, int factory, double x, double y) {
     }
 
+    // Ctrl+Z / Ctrl+Y on the grid: action = "undo" or "redo"
+    public record HistoryEvent(String action) {
+    }
+
     // "New factory" clicked, (x, y) = middle of the visible grid
     public record NewFactoryEvent(double x, double y) {
     }
@@ -117,6 +122,10 @@ public class FactoryGraph extends ReactAdapterComponent implements HasSize {
 
     public void onDrop(SerializableConsumer<DropEvent> listener) {
         listen("graph-drop", DropEvent.class, listener);
+    }
+
+    public void onHistory(SerializableConsumer<HistoryEvent> listener) {
+        listen("graph-history", HistoryEvent.class, listener);
     }
 
     public void onNewFactory(SerializableConsumer<NewFactoryEvent> listener) {

@@ -15,6 +15,8 @@ public class AppShell implements AppShellConfigurator {
     @Override
     public void configurePage(AppShellSettings settings) {
         settings.setPageTitle("PioneerLab");
+        // the logo in the browser tab
+        settings.addFavIcon("icon", "icons/favicon.svg", "any");
     }
 
 }

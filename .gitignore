@@ -41,3 +41,6 @@ CLAUDE.md
 src/main/frontend/generated/
 src/main/bundles/
 vite.generated.ts
+
+### PioneerLab runtime ###
+maintenance.txt

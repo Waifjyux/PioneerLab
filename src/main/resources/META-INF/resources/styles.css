@@ -522,3 +522,166 @@ html.pl-light {
     flex-direction: column;
     line-height: 1.25;
 }
+
+/* ---------- Server full ---------- */
+
+.pl-busy {
+    margin: auto;
+    max-width: 480px;
+    padding: 32px;
+    text-align: center;
+    color: var(--pl-text);
+    font-family: var(--lumo-font-family, sans-serif);
+}
+
+/* ---------- Help dialog ---------- */
+
+.pl-help-steps {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 14px 20px;
+}
+
+.pl-help-step {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: var(--lumo-font-size-s);
+    color: var(--lumo-secondary-text-color);
+}
+
+.pl-help-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-weight: 700;
+    color: var(--lumo-body-text-color);
+}
+
+.pl-help-title vaadin-icon {
+    width: 16px;
+    height: 16px;
+    color: var(--pl-item);
+}
+
+.pl-help-colors,
+.pl-help-keys {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 18px;
+    margin-top: 16px;
+    font-size: var(--lumo-font-size-s);
+}
+
+.pl-help-color {
+    font-weight: 700;
+}
+
+.pl-help-color.pl-full { color: var(--pl-green); }
+.pl-help-color.pl-partial { color: var(--pl-item); }
+.pl-help-color.pl-over { color: var(--pl-warn); }
+
+.pl-help-key {
+    font-family: var(--lumo-font-family-monospace, monospace);
+    font-size: 12px;
+    padding: 1px 6px;
+    border: 1px solid var(--lumo-contrast-20pct);
+    border-radius: 4px;
+}
+
+.pl-help-links {
+    display: flex;
+    gap: 14px;
+    margin-right: auto;
+    font-size: var(--lumo-font-size-s);
+}
+
+@media (max-width: 600px) {
+    .pl-help-steps {
+        grid-template-columns: 1fr;
+    }
+}
+
+/* ---------- Legal pages ---------- */
+
+.pl-legal-scroll {
+    overflow-y: auto;
+    background: var(--pl-bg);
+    color: var(--pl-text);
+}
+
+.pl-legal {
+    max-width: 760px;
+    margin: 0 auto;
+    padding: 32px 20px 64px;
+    line-height: 1.55;
+    font-family: var(--lumo-font-family, sans-serif);
+}
+
+.pl-legal h2 {
+    font-size: 18px;
+    margin-top: 28px;
+}
+
+.pl-legal-back {
+    display: inline-block;
+    margin-bottom: 12px;
+    color: var(--pl-item);
+}
+
+.pl-world-links {
+    display: flex;
+    gap: 14px;
+    margin-top: 18px;
+    font-size: var(--lumo-font-size-s);
+}
+
+/* ---------- Version and maintenance in the top bar ---------- */
+
+.pl-topbar-version {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--pl-muted);
+}
+
+.pl-maintenance {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-right: 8px;
+    padding: 3px 10px 3px 4px;
+    border-radius: 12px;
+    background: rgba(240, 180, 41, 0.15);
+    color: var(--pl-warn);
+    font-size: 12px;
+    font-weight: 700;
+    cursor: help;
+}
+
+.pl-maintenance-mark {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: var(--pl-warn);
+    color: #1a1d22;
+    font-weight: 900;
+    animation: pl-pulse 1.6s ease-in-out infinite;
+}
+
+.pl-countdown {
+    font-variant-numeric: tabular-nums;
+}
+
+@keyframes pl-pulse {
+    50% {
+        opacity: 0.45;
+    }
+}
+
+/* room around the divider between undo / redo and the "Satisfactory 1.2" bubble */
+.pl-topbar-actions .pl-topbar-sep {
+    margin: 0 10px 0 6px;
+}

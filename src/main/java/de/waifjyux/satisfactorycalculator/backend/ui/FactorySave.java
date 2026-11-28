@@ -23,6 +23,8 @@ import java.util.List;
 public class FactorySave {
 
     private String name;
+    // PioneerLab version that wrote the save (AppVersion, set by toJson), checked on load; null = older than 0.1.0
+    private String version;
     private GameSettings settings = new GameSettings();
     private List<Factory> factories = new ArrayList<>();
     private List<FactoryLink> links = new ArrayList<>();
@@ -156,7 +158,9 @@ public class FactorySave {
 
     // ---------- Json ----------
 
+    // always written with the version of this PioneerLab
     public String toJson() {
+        version = AppVersion.CURRENT;
         return Json.write(this);
     }
 

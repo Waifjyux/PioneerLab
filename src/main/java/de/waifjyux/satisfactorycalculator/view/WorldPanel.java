@@ -16,6 +16,8 @@ import de.waifjyux.satisfactorycalculator.backend.machine.Machines;
 import de.waifjyux.satisfactorycalculator.backend.recipe.MachineRecipe;
 import de.waifjyux.satisfactorycalculator.backend.ui.FactorySave;
 import de.waifjyux.satisfactorycalculator.backend.ui.GameSettings;
+import de.waifjyux.satisfactorycalculator.backend.ui.AppVersion;
+import de.waifjyux.satisfactorycalculator.backend.ui.SaveLimits;
 import de.waifjyux.satisfactorycalculator.backend.ui.GameSettings.AltRecipes;
 
 import java.util.Comparator;
@@ -98,11 +100,18 @@ class WorldPanel extends Div {
         });
         pickAlternates.setWidthFull();
 
-        Div content = new Div(saveName, recipeCost, powerConsumption, altRecipes, pickAlternates, buttons());
+        com.vaadin.flow.component.html.Anchor privacy = new com.vaadin.flow.component.html.Anchor("privacy", "Privacy");
+        privacy.setTarget(com.vaadin.flow.component.html.AnchorTarget.BLANK);
+        com.vaadin.flow.component.html.Anchor legal = new com.vaadin.flow.component.html.Anchor("legal-notice", "Legal notice");
+        legal.setTarget(com.vaadin.flow.component.html.AnchorTarget.BLANK);
+        Div links = new Div(privacy, legal);
+        links.addClassName("pl-world-links");
+
+        Div content = new Div(saveName, recipeCost, powerConsumption, altRecipes, pickAlternates, buttons(), links);
         content.addClassName("pl-drawer-content");
         add(tab, content);
 
-        state.addListener(change -> {
+        state.addListener(this, change -> {
             if (change == CalculatorState.Change.SAVE) {
                 load();
             }
@@ -155,6 +164,7 @@ class WorldPanel extends Div {
     private void loadDialog() {
         TextArea text = new TextArea();
         text.setPlaceholder("Paste a save here");
+        text.setMaxLength(SaveLimits.MAX_SAVE_TEXT);
         text.setWidth("640px");
         text.setHeight("360px");
         text.addClassName("pl-json");
@@ -178,9 +188,23 @@ class WorldPanel extends Div {
             Notifications.error("Paste a save first");
             return false;
         }
+        if (json.length() > SaveLimits.MAX_SAVE_TEXT) {
+            Notifications.error("This save is too big");
+            return false;
+        }
         try {
-            state.setSave(FactorySave.fromJson(json.trim()));
+            FactorySave loaded = FactorySave.fromJson(json.trim());
+            String tooBig = SaveLimits.problem(loaded);
+            if (tooBig != null) {
+                Notifications.error("Can not load this save: " + tooBig);
+                return false;
+            }
+            String versionWarning = AppVersion.mismatch(loaded.getVersion());
+            state.setSave(loaded);
             Notifications.success("\"" + state.getSave().getName() + "\" loaded");
+            if (versionWarning != null) {
+                Notifications.warning(versionWarning);
+            }
             return true;
         } catch (RuntimeException ex) {
             Notifications.error("This is not a valid PioneerLab save");

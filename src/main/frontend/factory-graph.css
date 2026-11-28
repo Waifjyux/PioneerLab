@@ -149,11 +149,30 @@ factory-graph {
 }
 
 .pl-machine-title {
+    display: flex;
+    align-items: baseline;
+    gap: 5px;
     font-weight: 700;
     font-size: 14px;
     white-space: nowrap;
+    min-width: 0;
+}
+
+.pl-machine-name {
     overflow: hidden;
     text-overflow: ellipsis;
+    min-width: 0;
+}
+
+/* number of machines in front of the name, never cut */
+.pl-machine-count {
+    flex-shrink: 0;
+    padding: 0 5px;
+    border-radius: 4px;
+    background: var(--pl-item);
+    color: #1a1d22;
+    font-size: 12px;
+    font-weight: 800;
 }
 
 .pl-machine-recipe {

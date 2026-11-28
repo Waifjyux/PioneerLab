@@ -45,7 +45,7 @@ class SelectionBar extends Div {
         this.autoSetup = autoSetup;
         addClassName("pl-selection");
         transportOverview.addClassName("pl-transport");
-        state.addListener(change -> {
+        state.addListener(this, change -> {
             if (change != CalculatorState.Change.DATA) {
                 rebuild();
             } else {

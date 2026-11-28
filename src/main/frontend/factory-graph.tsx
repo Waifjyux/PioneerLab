@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import {
     Background,
     BackgroundVariant,
@@ -48,7 +48,7 @@ type FactoryData = {
 };
 
 type MachineData = {
-    factory: number; id: number; type: string; title: string; recipe: string; info: string; missing: boolean;
+    factory: number; id: number; type: string; title: string; quantity: number; recipe: string; info: string; missing: boolean;
     x: number; y: number; inputs: Port[]; outputs: Port[]; acceptsAnyItem: boolean;
     openInputs: string[] | null; openOutputs: string[] | null; // machine without recipe: what still fits
     selected: boolean; problem: boolean;
@@ -78,6 +78,7 @@ type Events = {
     onConnect: (detail: { from: string; to: string; resource: string }) => void;
     onSelect: (detail: { id: string }) => void;
     onDelete: (detail: { ids: string[] }) => void;
+    onHistory: (detail: { action: 'undo' | 'redo' }) => void;
     onDrop: (detail: { type: string; factory: number; x: number; y: number }) => void;
     onNewFactory: (detail: { x: number; y: number }) => void;
 };
@@ -224,7 +225,11 @@ function MachineNode({ id, data }: NodeProps<MachineFlowNode>) {
                 <div className="pl-machine-body">
                     <MachineIcon type={data.type} size={52} />
                     <div className="pl-machine-text">
-                        <div className="pl-machine-title">{data.title}</div>
+                        {/* the number of machines stays visible, a long name is cut */}
+                        <div className="pl-machine-title" title={data.quantity > 1 ? `${data.quantity} × ${data.title}` : data.title}>
+                            {data.quantity > 1 && <span className="pl-machine-count">{data.quantity}×</span>}
+                            <span className="pl-machine-name">{data.title}</span>
+                        </div>
                         {data.recipe && <div className={`pl-machine-recipe ${data.missing ? 'pl-missing' : ''}`}>{data.recipe}</div>}
                         {data.info && <div className="pl-machine-info">{data.info}</div>}
                     </div>
@@ -639,19 +644,36 @@ function Graph({ model, events }: { model: Model; events: Events }) {
         }
     }, [machinesById, fluids]);
 
-    const handleKeyDown = useCallback((event: KeyboardEvent<HTMLDivElement>) => {
-        if (event.key !== 'Delete' && event.key !== 'Backspace') {
-            return;
-        }
-        const ids = [
-            ...model.factories.filter((f) => f.selected).map((f) => `f:${f.index}`),
-            ...model.machines.filter((m) => m.selected).map((m) => `m:${m.factory}:${m.id}`),
-            ...model.edges.filter((e) => e.selected).map((e) => e.id),
-        ];
-        if (ids.length > 0) {
-            event.preventDefault();
-            events.onDelete({ ids });
-        }
+    // Delete / Backspace removes what is selected. Listens on the whole page: a hovered belt is drawn in another layer,
+    // so clicking it and moving the mouse away loses the keyboard focus (it was on the belt). Not while typing.
+    useEffect(() => {
+        const onKey = (event: globalThis.KeyboardEvent) => {
+            const target = event.composedPath()[0] as HTMLElement | undefined;
+            const typing = target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable);
+            if (typing || document.querySelector('vaadin-dialog-overlay[opened], vaadin-dialog[opened]')) {
+                return;  // text fields have their own undo
+            }
+            const key = event.key.toLowerCase();
+            if ((event.ctrlKey || event.metaKey) && (key === 'z' || key === 'y')) {
+                event.preventDefault();
+                events.onHistory({ action: key === 'y' || event.shiftKey ? 'redo' : 'undo' });
+                return;
+            }
+            if (event.key !== 'Delete' && event.key !== 'Backspace') {
+                return;
+            }
+            const ids = [
+                ...model.factories.filter((f) => f.selected).map((f) => `f:${f.index}`),
+                ...model.machines.filter((m) => m.selected).map((m) => `m:${m.factory}:${m.id}`),
+                ...model.edges.filter((e) => e.selected).map((e) => e.id),
+            ];
+            if (ids.length > 0) {
+                event.preventDefault();
+                events.onDelete({ ids });
+            }
+        };
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
     }, [model, events]);
 
     // ---------- Drop from the palette ----------
@@ -688,7 +710,7 @@ function Graph({ model, events }: { model: Model; events: Events }) {
     return (
         <ImagesContext.Provider value={images}>
         <DraggingContext.Provider value={dragging}>
-            <div className="pl-graph" ref={wrapper} tabIndex={0} onKeyDown={handleKeyDown}
+            <div className="pl-graph" ref={wrapper} tabIndex={0}
                  onMouseDown={(e) => (e.currentTarget as HTMLDivElement).focus()}
                  onDragOver={handleDragOver} onDrop={handleDrop}>
                 <ReactFlow
@@ -745,6 +767,7 @@ class FactoryGraphElement extends ReactAdapterElement {
             onConnect: hooks.useCustomEvent('graph-connect'),
             onSelect: hooks.useCustomEvent('graph-select'),
             onDelete: hooks.useCustomEvent('graph-delete'),
+            onHistory: hooks.useCustomEvent('graph-history'),
             onDrop: hooks.useCustomEvent('graph-drop'),
             onNewFactory: hooks.useCustomEvent('graph-new-factory'),
         };

@@ -6,18 +6,29 @@ import de.waifjyux.satisfactorycalculator.backend.ui.FactoryLink;
 import de.waifjyux.satisfactorycalculator.backend.ui.FactoryMachine;
 import de.waifjyux.satisfactorycalculator.backend.ui.FactorySave;
 import de.waifjyux.satisfactorycalculator.backend.ui.GameSettings;
+import com.vaadin.flow.component.Component;
+import com.vaadin.flow.server.VaadinSession;
+import de.waifjyux.satisfactorycalculator.backend.ui.SaveLimits;
 import lombok.Getter;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.List;
 import java.util.function.Consumer;
 
 /**
- * State of one browser tab: the save that is edited + what is selected (a factory, a machine in a factory or
- * a connection in a factory). Lives only in the session (hosting plan a.1), components listen for changes.
+ * State of one visitor: the save that is edited + what is selected (a factory, a machine in a factory, a connection
+ * in a factory or a link). Stored in the Vaadin session, so a reload keeps it; the session ends 10 minutes after the
+ * last contact (server.servlet.session.timeout, an open tab keeps it alive). Components listen for changes.
+ * Keeps an undo / redo history of json snapshots and puts the last state back when a change breaks the SaveLimits.
  */
 @Getter
 class CalculatorState {
+
+    // undo history: at most this many steps and roughly this much text (a big world is ~100 kB of json)
+    private static final int MAX_STEPS = 100;
+    private static final int MAX_HISTORY_CHARS = 4_000_000;
 
     // what changed, so the selection bar only rebuilds when the selection changes (keeps focus in its fields)
     enum Change { DATA, SELECTION, SAVE }
@@ -28,9 +39,23 @@ class CalculatorState {
     private Connection selectedConnection;
     private FactoryLink selectedLink;          // link between two factories (no factory index)
     private final List<Consumer<Change>> listeners = new ArrayList<>();
+    private final Deque<String> undo = new ArrayDeque<>();
+    private final Deque<String> redo = new ArrayDeque<>();
+    private String current;                    // json of the save as it is now (top of the history)
 
     CalculatorState() {
         setSave(new FactorySave("My save"));
+    }
+
+    // the state of this visitor, created on the first visit
+    static CalculatorState forSession() {
+        VaadinSession session = VaadinSession.getCurrent();
+        CalculatorState state = session.getAttribute(CalculatorState.class);
+        if (state == null) {
+            state = new CalculatorState();
+            session.setAttribute(CalculatorState.class, state);
+        }
+        return state;
     }
 
     // ---------- Access ----------
@@ -55,10 +80,70 @@ class CalculatorState {
 
     // ---------- Changes ----------
 
+    // a new / loaded world starts a new history
     void setSave(FactorySave save) {
         this.save = save;
+        undo.clear();
+        redo.clear();
+        current = save.toJson();
         clear();
         fire(Change.SAVE);
+    }
+
+    // ---------- Undo / redo ----------
+
+    boolean canUndo() {
+        return !undo.isEmpty();
+    }
+
+    boolean canRedo() {
+        return !redo.isEmpty();
+    }
+
+    boolean undo() {
+        if (undo.isEmpty()) {
+            return false;
+        }
+        redo.push(current);
+        restore(undo.pop());
+        return true;
+    }
+
+    boolean redo() {
+        if (redo.isEmpty()) {
+            return false;
+        }
+        undo.push(current);
+        restore(redo.pop());
+        return true;
+    }
+
+    private void restore(String json) {
+        current = json;
+        save = FactorySave.fromJson(json);
+        clear();
+        fire(Change.SAVE);
+    }
+
+    // remembers the state before a change (only if something really changed)
+    private void record() {
+        String json = save.toJson();
+        if (json.equals(current)) {
+            return;
+        }
+        undo.push(current);
+        redo.clear();
+        current = json;
+        int chars = 0;
+        int steps = 0;
+        for (var it = undo.iterator(); it.hasNext(); ) {
+            String step = it.next();
+            chars += step.length();
+            steps++;
+            if (steps > MAX_STEPS || chars > MAX_HISTORY_CHARS) {
+                it.remove();
+            }
+        }
     }
 
     void selectFactory(int factory) {
@@ -104,8 +189,16 @@ class CalculatorState {
     }
 
     void dataChanged() {
+        // too big: back to the state before the change
+        String tooBig = SaveLimits.problem(save);
+        if (tooBig != null) {
+            Notifications.error(tooBig);
+            restore(current);
+            return;
+        }
         // links whose resource is no longer made / needed go away (e.g. after a recipe change)
         save.removeInvalidLinks();
+        record();
         // a deleted factory / machine / connection / link can not stay selected
         if ((selectedFactoryIndex != null || selectedLink != null) && !stillExists()) {
             clearSelection();
@@ -134,12 +227,14 @@ class CalculatorState {
         selectedLink = null;
     }
 
-    void addListener(Consumer<Change> listener) {
+    // the listener lives as long as its component is attached (the state outlives the views of a reloaded page)
+    void addListener(Component owner, Consumer<Change> listener) {
         listeners.add(listener);
+        owner.addDetachListener(e -> listeners.remove(listener));
     }
 
     private void fire(Change change) {
-        listeners.forEach(listener -> listener.accept(change));
+        List.copyOf(listeners).forEach(listener -> listener.accept(change));
     }
 
 }
