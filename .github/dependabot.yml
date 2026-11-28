@@ -1,0 +1,19 @@
+# Dependabot: once a month a pull request for outdated dependencies (security updates come right away when
+# "Dependabot security updates" is turned on in the repository settings). No npm: package.json is managed by Vaadin,
+# the frontend packages come with the Vaadin version in the pom.
+version: 2
+updates:
+  - package-ecosystem: "maven"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+    open-pull-requests-limit: 5
+    groups:
+      # one pull request for Spring Boot / Vaadin and friends instead of many
+      maven:
+        patterns: ["*"]
+
+  - package-ecosystem: "docker"
+    directory: "/"
+    schedule:
+      interval: "monthly"
