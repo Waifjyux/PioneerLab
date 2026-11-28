@@ -22,24 +22,14 @@ an optimizing planner like Satisfactory Tools is probably the better fit.
 
 ## Features
 
-- **Factories on a grid** – every factory is a box, machines snap into grid cells, connections are drawn as
-  conveyor belts and pipes with 90° corners like in the game
-- **Connect first, pick the recipe later** – connect a miner to a smelter and the smelter picks Iron Ingot by
-  itself; the recipe list only shows recipes that fit the connections
-- **Auto balance** – one click sets the number of machines so everything that comes in is used, optionally with
-  the exact clock speed (e.g. 9 smelters at 92.59 %)
-- **Auto setup** – "I need 40 Modular Frames per minute": the whole chain is planned and built, with base or
-  alternate recipes, and any step can come from outside instead
-- **Factories together** – connect what one factory has left to what another one needs
-- **Overview table** – everything made and used in your world, per resource and per factory
-- **Undo / redo** (Ctrl+Z / Ctrl+Y)
-- **Overclocking and Somersloops** with the correct power formula
-- **Belt and pipe overview** – hover over a belt to see how many belts of each tier you need and how full they are
-- **Alternate recipes** – off, only the ones you unlocked, or all
-- **World settings** – recipe cost and power consumption multipliers (Advanced Game Settings)
-- **Stats** – power used / made per factory and for the whole world, factory inputs and outputs
-- **Save and load** as a file or as text (copy / paste)
-- **Light and dark mode**
+- **Build like in the game** – factories are boxes on a grid, machines snap into cells, belts and pipes have
+  90° corners. Hover a belt to see which belt tier you need.
+- **Connect first, the recipe follows** – link a miner to a smelter and it picks Iron Ingot by itself.
+- **One click for the right numbers** – Auto balance sets the number of machines (and the exact clock speed),
+  Auto setup builds a whole chain like "40 Modular Frames per minute".
+- **Factories together** – send what one factory has left to another one, see it all in the overview table.
+- **The details are there** – overclocking, Somersloops, alternate recipes, game settings, power for every factory.
+- **Save as a file**, undo / redo, light and dark mode.
 
 All game data (items, fluids, 276 recipes, machines, power values, extraction rates, generator fuels) is from
 Satisfactory 1.2 and checked against the game's own `CommunityResources/Docs/en-US.json`.
@@ -53,16 +43,16 @@ Java 21:
 ./mvnw spring-boot:run
 ```
 
-Then open http://localhost:8080. An example world to try out (iron and copper) is in
-`src/test/resources/saves/example.json`, a bigger one with linked factories and power in
-`src/test/resources/saves/example-world.json` – load them via **World → Load** (upload the file or paste the text).
+Then open http://localhost:8080. Two example worlds to try out are in `src/test/resources/saves`:
+`example.json` (small) and `example-world.json` (bigger, with linked factories and power). Load them via
+**World → Load** (upload the file or paste the text).
 
 To host it yourself on a server (Docker + automatic HTTPS), see [DEPLOY.md](DEPLOY.md).
 
 ## Roadmap
 
+- [ ] shared sessions (plan together with a link)
 - [ ] belt / pipe tier per connection with a warning when it is too slow
-- [ ] saves as files and shared sessions
 - [ ] splitters, mergers and storage as buffers
 - [ ] transport type between factories (belt, train, truck, drone)
 - [ ] smarter planning (fewest buildings / least power, reuse of byproducts)
