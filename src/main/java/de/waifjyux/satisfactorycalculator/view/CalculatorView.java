@@ -6,12 +6,16 @@ import com.vaadin.flow.router.Route;
 import de.waifjyux.satisfactorycalculator.backend.machine.MachineQualityPowerProduction;
 import de.waifjyux.satisfactorycalculator.backend.machine.MachineResourceExtraction;
 import de.waifjyux.satisfactorycalculator.backend.machine.Machines;
+import de.waifjyux.satisfactorycalculator.backend.planner.PlanBuilder;
+import de.waifjyux.satisfactorycalculator.backend.planner.ProductionPlanner;
 import de.waifjyux.satisfactorycalculator.backend.resource.Resource;
 import de.waifjyux.satisfactorycalculator.backend.resource.ResourceQuality;
 import de.waifjyux.satisfactorycalculator.backend.resource.Transport;
 import de.waifjyux.satisfactorycalculator.backend.ui.Connection;
 import de.waifjyux.satisfactorycalculator.backend.ui.Factory;
+import de.waifjyux.satisfactorycalculator.backend.ui.FactoryLink;
 import de.waifjyux.satisfactorycalculator.backend.ui.FactoryMachine;
+import de.waifjyux.satisfactorycalculator.backend.ui.FactorySave;
 import de.waifjyux.satisfactorycalculator.backend.ui.GameSettings;
 
 import java.util.ArrayList;
@@ -19,7 +23,6 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Collectors;
 
 /**
  * The calculator: the whole screen is the grid. Machine palette on the left edge and world settings on the right
@@ -29,7 +32,7 @@ import java.util.stream.Collectors;
 @PageTitle("PioneerLab")
 public class CalculatorView extends Div {
 
-    private static final float EPSILON = 0.0001f;
+    private static final float EPSILON = 0.001f;
 
     // Layout (px). The grid cell is the size of one machine, machines snap cell by cell. A factory box is wrapped
     // around its machine cells (+ padding, header for the name, footer for the summary). Same values in factory-graph.tsx.
@@ -59,7 +62,7 @@ public class CalculatorView extends Div {
 
         graph.setSizeFull();
         // top bar, below it the grid with the drawers and the selection bar on top
-        Div stage = new Div(graph, new WorldPanel(state), new SelectionBar(state));
+        Div stage = new Div(graph, new WorldPanel(state), new SelectionBar(state, this::openAutoSetup));
         stage.addClassName("pl-stage");
         add(new TopBar(state), stage);
 
@@ -167,6 +170,61 @@ public class CalculatorView extends Div {
         updateGraph();
     }
 
+    // ---------- Auto setup ----------
+
+    private void openAutoSetup(int factoryIndex) {
+        Factory factory = state.getSave().getFactories().get(factoryIndex);
+        new AutoSetupDialog(factory, state.getSettings(), plan -> buildPlan(factory, plan)).open();
+    }
+
+    // puts the plan into the factory below the machines that are already there, one row per step of the chain
+    // (extractors on top, the target at the bottom), every row centred, each row sorted by where its consumers are
+    private void buildPlan(Factory factory, ProductionPlanner.Plan plan) {
+        boolean empty = factory.getMachines().isEmpty();
+        double originX = empty ? factory.getX() + PADDING
+                : factory.getMachines().stream().mapToDouble(FactoryMachine::getX).min().orElse(0);
+        double originY = empty ? factory.getY() + HEADER
+                : factory.getMachines().stream().mapToDouble(FactoryMachine::getY).max().orElse(0) + CELL_HEIGHT;
+
+        Map<Resource, FactoryMachine> created = PlanBuilder.build(factory, plan);
+        // auto setup is done on purpose: what comes from outside / the product go to the factory ports right away
+        factory.connectPorts(state.getSettings());
+        if (created.isEmpty()) {
+            Notifications.info("Nothing to build, the machines in the factory already make enough");
+            return;
+        }
+        List<ProductionPlanner.Step> steps = plan.steps().stream().filter(s -> created.containsKey(s.item())).toList();
+        List<Integer> depths = steps.stream().map(ProductionPlanner.Step::depth).distinct().sorted().toList();
+        Map<Integer, List<ProductionPlanner.Step>> rows = new java.util.HashMap<>();
+        steps.forEach(s -> rows.computeIfAbsent(depths.indexOf(s.depth()), k -> new ArrayList<>()).add(s));
+        int width = rows.values().stream().mapToInt(List::size).max().orElse(1);
+
+        // bottom row first, the rows above follow the columns of their consumers
+        Map<Resource, Double> column = new java.util.EnumMap<>(Resource.class);
+        for (int row = depths.size() - 1; row >= 0; row--) {
+            List<ProductionPlanner.Step> line = new ArrayList<>(rows.get(row));
+            line.sort(Comparator.comparingDouble(s -> steps.stream()
+                    .filter(c -> c.inputs().containsKey(s.item()) && column.containsKey(c.item()))
+                    .mapToDouble(c -> column.get(c.item())).average().orElse(0)));
+            int offset = (width - line.size()) / 2;
+            for (int i = 0; i < line.size(); i++) {
+                column.put(line.get(i).item(), (double) offset + i);
+                created.get(line.get(i).item()).setPosition(originX + (offset + i) * CELL_WIDTH, originY + row * CELL_HEIGHT);
+            }
+        }
+
+        // the factory grew: if it runs into another one, it moves to the right until there is room
+        int moves = 0;
+        while (!layoutValid() && moves < 200) {
+            factory.getMachines().forEach(m -> m.setPosition(m.getX() + CELL_WIDTH, m.getY()));
+            moves++;
+        }
+        int buildings = created.values().stream().mapToInt(FactoryMachine::getQuantity).sum();
+        Notifications.success("Built " + buildings + " buildings for " + Format.number(plan.request().amountPerMinute())
+                + " " + plan.request().target().getDisplayName() + " / min" + (moves > 0 ? " (factory moved to make room)" : ""));
+        state.dataChanged();
+    }
+
     // ---------- Overlap checks ----------
 
     record Rect(double x, double y, double width, double height) {
@@ -215,11 +273,23 @@ public class CalculatorView extends Div {
     private void connect(FactoryGraph.ConnectEvent event) {
         NodeId from = NodeId.parse(event.from());
         NodeId to = NodeId.parse(event.to());
-        if (from == null || to == null || from.machine() == null || to.machine() == null) {
+        if (from == null || to == null) {
             return;
         }
-        if (from.factory() != to.factory()) {
-            Notifications.error("Connections between factories are not possible yet");
+        // factory -> factory: link what one has left to what the other needs
+        if (from.machine() == null && to.machine() == null) {
+            try {
+                FactoryLink link = state.getSave().link(from.factory(), to.factory(), Resource.valueOf(event.resource()));
+                state.dataChanged();
+                state.selectLink(link);
+            } catch (IllegalArgumentException ex) {
+                Notifications.error(ex.getMessage());
+                updateGraph();
+            }
+            return;
+        }
+        if (from.machine() == null || to.machine() == null || from.factory() != to.factory()) {
+            Notifications.error("Machines connect inside their factory, factories connect with the ports on their box");
             updateGraph();
             return;
         }
@@ -266,6 +336,11 @@ public class CalculatorView extends Div {
             state.selectConnection(edge.factory(), edge.connection());
             return;
         }
+        FactoryLink link = findLink(id);
+        if (link != null) {
+            state.selectLink(link);
+            return;
+        }
         NodeId node = NodeId.parse(id);
         if (node != null && node.factory() < state.getSave().getFactories().size()) {
             if (node.machine() == null) {
@@ -281,8 +356,11 @@ public class CalculatorView extends Div {
         for (String id : event.ids()) {
             EdgeRef edge = EdgeRef.find(state, id);
             NodeId node = NodeId.parse(id);
+            FactoryLink link = findLink(id);
             if (edge != null) {
                 state.getSave().getFactories().get(edge.factory()).disconnect(edge.connection());
+            } else if (link != null) {
+                state.getSave().unlink(link);
             } else if (node != null && node.factory() < state.getSave().getFactories().size()) {
                 if (node.machine() == null) {
                     factories.add(node.factory());
@@ -321,12 +399,22 @@ public class CalculatorView extends Div {
         return "f:" + factory;
     }
 
+    // the factory port is the factory node itself
     static String machineId(int factory, int machine) {
-        return "m:" + factory + ":" + machine;
+        return machine == Factory.PORT ? "f:" + factory : "m:" + factory + ":" + machine;
     }
 
     static String edgeId(int factory, Connection c) {
         return factory + "|" + c.fromMachineId() + "|" + c.toMachineId() + "|" + c.resource().name();
+    }
+
+    // "L|0|2|IRON_INGOT" = link from factory 0 to factory 2
+    static String linkId(FactoryLink l) {
+        return "L|" + l.fromFactory() + "|" + l.toFactory() + "|" + l.resource().name();
+    }
+
+    private FactoryLink findLink(String id) {
+        return state.getSave().getLinks().stream().filter(l -> linkId(l).equals(id)).findFirst().orElse(null);
     }
 
     record EdgeRef(int factory, Connection connection) {
@@ -363,6 +451,10 @@ public class CalculatorView extends Div {
             }
         }
 
+        for (FactoryLink link : state.getSave().getLinks()) {
+            edges.add(linkEdge(link));
+        }
+
         graph.setModel(new FactoryGraph.Model(boxes, nodes, edges, PALETTE, Icons.MACHINE_IMAGES, FLUIDS,
                 ++modelVersion));
     }
@@ -374,18 +466,30 @@ public class CalculatorView extends Div {
         double width = bounds.width();
         double height = bounds.height();
         float power = factory.getPowerBalance(settings);
+        // ports of the box: what it needs from other factories (top) and what it has left for them (bottom)
+        List<FactoryGraph.Port> imports = sorted(factory.getPortInputs()).stream()
+                .map(e -> port(e.getKey(), e.getValue(), state.getSave().linked(index, e.getKey(), false))).toList();
+        List<FactoryGraph.Port> exports = sorted(factory.getPortOutputs()).stream()
+                .map(e -> port(e.getKey(), e.getValue(), state.getSave().linked(index, e.getKey(), true))).toList();
         return new FactoryGraph.FactoryBox(index, factory.getName(), factory.getX(), factory.getY(), width, height,
-                power == 0 ? "" : (power > 0 ? "+" : "") + Format.power(power),
-                list(factory.getInputs(settings)), list(factory.getOutputs(settings)),
+                power == 0 ? "" : (power > 0 ? "+" : "") + Format.power(power), imports, exports,
                 state.isFactorySelected() && Integer.valueOf(index).equals(state.getSelectedFactoryIndex()));
     }
 
-    // "60 Iron Ore, 12 m³ Water" sorted by amount
-    private static String list(Map<Resource, Float> amounts) {
+    private static List<Map.Entry<Resource, Float>> sorted(Map<Resource, Float> amounts) {
         return amounts.entrySet().stream()
-                .sorted(Map.Entry.<Resource, Float>comparingByValue(Comparator.reverseOrder()))
-                .map(e -> Format.number(e.getValue()) + (e.getKey().isFluid() ? " m³ " : " ") + e.getKey().getDisplayName())
-                .collect(Collectors.joining(", "));
+                .sorted(Map.Entry.<Resource, Float>comparingByValue(Comparator.reverseOrder())).toList();
+    }
+
+    // a link between two factories: more than the source has left / the target needs is a hint (yellow)
+    private FactoryGraph.Edge linkEdge(FactoryLink l) {
+        FactorySave save = state.getSave();
+        boolean over = save.getLeft(l.fromFactory(), l.resource()) < -EPSILON
+                || save.getMissing(l.toFactory(), l.resource()) < -EPSILON;
+        return new FactoryGraph.Edge(linkId(l), "link", "f:" + l.fromFactory(), "f:" + l.toFactory(),
+                l.resource().name(), l.resource().getDisplayName(), Icons.url(l.resource()),
+                Format.perMinute(l.resource(), l.amountPerMinute()), l.resource().isFluid(),
+                transport(l.resource(), l.amountPerMinute()), l.equals(state.getSelectedLink()), over);
     }
 
     private FactoryGraph.MachineNode node(int index, Factory factory, FactoryMachine machine, GameSettings settings) {
@@ -447,17 +551,24 @@ public class CalculatorView extends Div {
     }
 
     private FactoryGraph.Edge edge(int index, Factory factory, Connection c, GameSettings settings) {
-        // machines without recipe have no amounts yet, so they can not be over-connected
-        FactoryMachine from = factory.getMachine(c.fromMachineId());
-        boolean over = !from.isOpen() && factory.getOutgoing(c.fromMachineId(), c.resource())
-                > from.getOutputsPerMinute(settings).getOrDefault(c.resource(), 0f) + EPSILON;
-        FactoryMachine to = factory.getMachine(c.toMachineId());
-        if (!to.isAcceptingAnyItem() && !to.isOpen()) {
-            over |= factory.getIncoming(c.toMachineId(), c.resource())
-                    > to.getInputsPerMinute(settings).getOrDefault(c.resource(), 0f) + EPSILON;
+        // machines without recipe have no amounts yet, so they can not be over-connected; port ends neither
+        boolean over = false;
+        if (c.fromMachineId() != Factory.PORT) {
+            FactoryMachine from = factory.getMachine(c.fromMachineId());
+            over = !from.isOpen() && factory.getOutgoing(c.fromMachineId(), c.resource())
+                    > from.getOutputsPerMinute(settings).getOrDefault(c.resource(), 0f) + EPSILON;
         }
+        if (c.toMachineId() != Factory.PORT) {
+            FactoryMachine to = factory.getMachine(c.toMachineId());
+            if (!to.isAcceptingAnyItem() && !to.isOpen()) {
+                over |= factory.getIncoming(c.toMachineId(), c.resource())
+                        > to.getInputsPerMinute(settings).getOrDefault(c.resource(), 0f) + EPSILON;
+            }
+        }
+        // belts from the input port / to the output port of the box are drawn as feed / collect belts
+        String kind = c.fromMachineId() == Factory.PORT ? "feed" : c.toMachineId() == Factory.PORT ? "collect" : "belt";
         boolean selected = Integer.valueOf(index).equals(state.getSelectedFactoryIndex()) && c.equals(state.getSelectedConnection());
-        return new FactoryGraph.Edge(edgeId(index, c), machineId(index, c.fromMachineId()), machineId(index, c.toMachineId()),
+        return new FactoryGraph.Edge(edgeId(index, c), kind, machineId(index, c.fromMachineId()), machineId(index, c.toMachineId()),
                 c.resource().name(), c.resource().getDisplayName(), Icons.url(c.resource()),
                 Format.perMinute(c.resource(), c.amountPerMinute()), c.resource().isFluid(),
                 transport(c.resource(), c.amountPerMinute()), selected, over);

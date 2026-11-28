@@ -2,6 +2,7 @@ package de.waifjyux.satisfactorycalculator.view;
 
 import de.waifjyux.satisfactorycalculator.backend.ui.Connection;
 import de.waifjyux.satisfactorycalculator.backend.ui.Factory;
+import de.waifjyux.satisfactorycalculator.backend.ui.FactoryLink;
 import de.waifjyux.satisfactorycalculator.backend.ui.FactoryMachine;
 import de.waifjyux.satisfactorycalculator.backend.ui.FactorySave;
 import de.waifjyux.satisfactorycalculator.backend.ui.GameSettings;
@@ -25,6 +26,7 @@ class CalculatorState {
     private Integer selectedFactoryIndex;     // factory of the selection (also set when a machine / connection is selected)
     private Integer selectedMachineId;
     private Connection selectedConnection;
+    private FactoryLink selectedLink;          // link between two factories (no factory index)
     private final List<Consumer<Change>> listeners = new ArrayList<>();
 
     CalculatorState() {
@@ -47,7 +49,8 @@ class CalculatorState {
     }
 
     boolean isFactorySelected() {
-        return selectedFactoryIndex != null && selectedMachineId == null && selectedConnection == null;
+        return selectedFactoryIndex != null && selectedMachineId == null && selectedConnection == null
+                && selectedLink == null;
     }
 
     // ---------- Changes ----------
@@ -78,8 +81,18 @@ class CalculatorState {
         fire(Change.SELECTION);
     }
 
+    void selectLink(FactoryLink link) {
+        clear();
+        selectedLink = link;
+        fire(Change.SELECTION);
+    }
+
+    void replaceSelectedLink(FactoryLink link) {
+        selectedLink = link;
+    }
+
     void clearSelection() {
-        if (selectedFactoryIndex != null) {
+        if (selectedFactoryIndex != null || selectedLink != null) {
             clear();
             fire(Change.SELECTION);
         }
@@ -91,14 +104,19 @@ class CalculatorState {
     }
 
     void dataChanged() {
-        // a deleted factory / machine / connection can not stay selected
-        if (selectedFactoryIndex != null && !stillExists()) {
+        // links whose resource is no longer made / needed go away (e.g. after a recipe change)
+        save.removeInvalidLinks();
+        // a deleted factory / machine / connection / link can not stay selected
+        if ((selectedFactoryIndex != null || selectedLink != null) && !stillExists()) {
             clearSelection();
         }
         fire(Change.DATA);
     }
 
     private boolean stillExists() {
+        if (selectedLink != null) {
+            return save.getLinks().contains(selectedLink);
+        }
         if (selectedFactoryIndex >= save.getFactories().size()) {
             return false;
         }
@@ -113,6 +131,7 @@ class CalculatorState {
         selectedFactoryIndex = null;
         selectedMachineId = null;
         selectedConnection = null;
+        selectedLink = null;
     }
 
     void addListener(Consumer<Change> listener) {

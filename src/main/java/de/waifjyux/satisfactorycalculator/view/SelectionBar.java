@@ -23,7 +23,9 @@ import de.waifjyux.satisfactorycalculator.backend.resource.Resource;
 import de.waifjyux.satisfactorycalculator.backend.resource.ResourceQuality;
 import de.waifjyux.satisfactorycalculator.backend.ui.Connection;
 import de.waifjyux.satisfactorycalculator.backend.ui.Factory;
+import de.waifjyux.satisfactorycalculator.backend.ui.FactoryLink;
 import de.waifjyux.satisfactorycalculator.backend.ui.FactoryMachine;
+import de.waifjyux.satisfactorycalculator.backend.ui.FactorySave;
 
 import java.util.Comparator;
 import java.util.List;
@@ -36,9 +38,11 @@ class SelectionBar extends Div {
 
     private final CalculatorState state;
     private final Div transportOverview = new Div();
+    private final java.util.function.IntConsumer autoSetup;
 
-    SelectionBar(CalculatorState state) {
+    SelectionBar(CalculatorState state, java.util.function.IntConsumer autoSetup) {
         this.state = state;
+        this.autoSetup = autoSetup;
         addClassName("pl-selection");
         transportOverview.addClassName("pl-transport");
         state.addListener(change -> {
@@ -57,6 +61,8 @@ class SelectionBar extends Div {
             buildMachine(state.getSelectedMachine());
         } else if (state.getSelectedConnection() != null) {
             buildConnection(state.getSelectedConnection());
+        } else if (state.getSelectedLink() != null) {
+            buildLink(state.getSelectedLink());
         } else if (state.isFactorySelected()) {
             buildFactory(state.getFactory());
         }
@@ -88,14 +94,35 @@ class SelectionBar extends Div {
             state.dataChanged();
         });
         name.setWidth("260px");
-        add(title("Factory"), name, deleteButton(() -> deleteFactories(state, List.of(state.getSelectedFactoryIndex()))));
+        add(title("Factory"), name);
+        if (factory.getMachines().isEmpty()) {
+            // only for an empty factory, it builds a whole chain
+            Button auto = new Button("Auto setup", VaadinIcon.MAGIC.create(), e -> autoSetup.accept(state.getSelectedFactoryIndex()));
+            auto.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
+            auto.setTooltipText("Plan and build a production chain, e.g. 40 Modular Frames per minute");
+            add(auto);
+        } else {
+            // nothing goes to the factory ports by itself, only when asked for
+            Button ports = new Button("Connect to ports", VaadinIcon.CONNECT.create(), e -> {
+                int changed = factory.connectPorts(state.getSettings());
+                Notifications.info(changed == 0 ? "Nothing is missing or left over"
+                        : changed + " belt" + (changed > 1 ? "s" : "") + " to the factory ports");
+                state.dataChanged();
+            });
+            ports.setTooltipText("Everything machines still miss comes from the input port (top), everything left over "
+                    + "goes to the output port (bottom). Only now, later changes are not connected by themselves.");
+            add(ports);
+        }
+        add(deleteButton(() -> deleteFactories(state, List.of(state.getSelectedFactoryIndex()))));
     }
 
     static void deleteFactories(CalculatorState state, List<Integer> indices) {
         List<Factory> factories = state.getSave().getFactories();
         Runnable delete = () -> {
             state.clearSelection();
-            indices.stream().distinct().sorted(Comparator.reverseOrder()).mapToInt(Integer::intValue).forEach(factories::remove);
+            // removeFactory also removes their links and fixes the indices of the others
+            indices.stream().distinct().sorted(Comparator.reverseOrder()).mapToInt(Integer::intValue)
+                    .forEach(state.getSave()::removeFactory);
             state.dataChanged();
         };
         boolean hasMachines = indices.stream().anyMatch(i -> !factories.get(i).getMachines().isEmpty());
@@ -240,7 +267,7 @@ class SelectionBar extends Div {
         clock.setMax(FactoryMachine.MAX_CLOCK_SPEED * 100);
         clock.setWidth("110px");
         clock.setTooltipText("Clock speed 1 – 250 %");
-        clock.setValue((double) Math.round(machine.getClockSpeed() * 10000) / 100);
+        clock.setValue(clockPercent(machine));
         clock.addValueChangeListener(e -> {
             if (!e.isFromClient()) {
                 return;
@@ -248,7 +275,7 @@ class SelectionBar extends Div {
             Double value = e.getValue();
             if (value == null || value < clock.getMin() || value > clock.getMax()) {
                 Notifications.error("Clock speed must be between 1 and 250 %");
-                clock.setValue((double) Math.round(machine.getClockSpeed() * 10000) / 100);
+                clock.setValue(clockPercent(machine));
                 return;
             }
             machine.setClockSpeed((float) (value / 100));
@@ -301,7 +328,7 @@ class SelectionBar extends Div {
             float clockBefore = machine.getClockSpeed();
             int after = state.getFactory().balance(machine.getId(), state.getSettings(), fitClock);
             quantity.setValue(after);
-            clock.setValue((double) Math.round(machine.getClockSpeed() * 10000) / 100);
+            clock.setValue(clockPercent(machine));
             String text = before == after ? after + " machine" + (after == 1 ? "" : "s") : before + " → " + after + " machines";
             if (fitClock && Math.abs(clockBefore - machine.getClockSpeed()) > 0.00001f) {
                 text += " at " + clock.getValue() + " %";
@@ -398,24 +425,23 @@ class SelectionBar extends Div {
                 amount.setValue(round(current.amountPerMinute()));
                 return;
             }
-            state.replaceSelectedConnection(factory.setConnectionAmount(current, value.floatValue()));
+            // the other belts of the same output share what is left, more than produced is allowed (shown red)
+            state.replaceSelectedConnection(factory.changeConnectionAmount(current, value.floatValue(), state.getSettings()));
             state.dataChanged();
         });
 
         Button max = new Button("Max", e -> {
             Connection current = state.getSelectedConnection();
-            float best = Math.min(current.amountPerMinute()
-                            + factory.getSuggestedAmount(current.fromMachineId(), current.toMachineId(), resource, state.getSettings()),
-                    maxWithoutThis(factory, current));
-            if (best <= 0) {
-                Notifications.error("There is nothing left to send");
+            float best = maxAmount(factory, current);
+            if (best <= 0.0001f) {
+                Notifications.error("There is nothing left to send, all of it already goes to other machines");
                 return;
             }
             state.replaceSelectedConnection(factory.setConnectionAmount(current, best));
             amount.setValue(round(best));
             state.dataChanged();
         });
-        max.setTooltipText("As much as possible");
+        max.setTooltipText("Everything the source has left, also if the target needs less");
         max.addThemeVariants(ButtonVariant.LUMO_TERTIARY);
 
         add(title(resource.getDisplayName()), amount, max, deleteButton(() -> {
@@ -425,17 +451,75 @@ class SelectionBar extends Div {
         updateTransport();
     }
 
+    // ---------- Link between two factories ----------
+
+    private void buildLink(FactoryLink link) {
+        FactorySave save = state.getSave();
+        Resource resource = link.resource();
+        Span route = new Span(factoryName(link.fromFactory()) + " → " + factoryName(link.toFactory()));
+        route.addClassName("pl-link-route");
+
+        NumberField amount = new NumberField();
+        amount.setSuffixComponent(new Span(Format.unit(resource)));
+        amount.setMin(0.01);
+        amount.setWidth("150px");
+        amount.setValue(round(link.amountPerMinute()));
+        amount.addValueChangeListener(e -> {
+            if (!e.isFromClient()) {
+                return;
+            }
+            Double value = e.getValue();
+            FactoryLink current = state.getSelectedLink();
+            if (value == null || value <= 0) {
+                Notifications.error("The amount must be greater than 0");
+                amount.setValue(round(current.amountPerMinute()));
+                return;
+            }
+            // more than left / needed is allowed (shown as a hint)
+            state.replaceSelectedLink(save.setLinkAmount(current, value.floatValue()));
+            state.dataChanged();
+        });
+
+        Button max = new Button("Max", e -> {
+            FactoryLink current = state.getSelectedLink();
+            float best = current.amountPerMinute() + save.getLeft(current.fromFactory(), resource);
+            if (best <= 0.0001f) {
+                Notifications.error("There is nothing left to send");
+                return;
+            }
+            state.replaceSelectedLink(save.setLinkAmount(current, best));
+            amount.setValue(round(best));
+            state.dataChanged();
+        });
+        max.setTooltipText("Everything the factory has left, also if the other one needs less");
+        max.addThemeVariants(ButtonVariant.LUMO_TERTIARY);
+
+        add(title(resource.getDisplayName()), route, amount, max, deleteButton(() -> {
+            save.unlink(state.getSelectedLink());
+            state.dataChanged();
+        }), transportOverview);
+        updateTransport();
+    }
+
+    private String factoryName(int index) {
+        String name = state.getSave().getFactories().get(index).getName();
+        return name == null || name.isBlank() ? "Factory " + (index + 1) : name;
+    }
+
     // "Mk.1 2× 75 %" per belt / pipe tier, the smallest tier where one is enough is highlighted
     private void updateTransport() {
         transportOverview.removeAll();
         Connection c = state.getSelectedConnection();
-        if (c == null) {
+        FactoryLink l = state.getSelectedLink();
+        if (c == null && l == null) {
             return;
         }
-        Span label = new Span(c.resource().isFluid() ? "Pipes" : "Belts");
+        Resource resource = c != null ? c.resource() : l.resource();
+        float amountPerMinute = c != null ? c.amountPerMinute() : l.amountPerMinute();
+        Span label = new Span(resource.isFluid() ? "Pipes" : "Belts");
         label.addClassName("pl-transport-label");
         transportOverview.add(label);
-        for (FactoryGraph.TransportRow row : CalculatorView.transport(c.resource(), c.amountPerMinute())) {
+        for (FactoryGraph.TransportRow row : CalculatorView.transport(resource, amountPerMinute)) {
             Span name = new Span(row.name());
             name.addClassName("pl-transport-name");
             Span count = new Span(row.count() + "×");
@@ -450,18 +534,28 @@ class SelectionBar extends Div {
         }
     }
 
-    // max. amount of the connection if the source / target are over-connected: what is possible without this connection
-    private float maxWithoutThis(Factory factory, Connection c) {
-        FactoryMachine from = factory.getMachine(c.fromMachineId());
-        FactoryMachine to = factory.getMachine(c.toMachineId());
-        float left = from.getOutputsPerMinute(state.getSettings()).getOrDefault(c.resource(), 0f)
-                - (factory.getOutgoing(from.getId(), c.resource()) - c.amountPerMinute());
-        if (to.isAcceptingAnyItem()) {
-            return left;
+    // everything the source can still put on this belt (what the other belts do not take). The target may get more
+    // than it needs (some players build like that, shown as a hint). Open source: what the target needs.
+    private float maxAmount(Factory factory, Connection c) {
+        if (c.fromMachineId() == Factory.PORT) {
+            // from the input port: what the machine still needs
+            FactoryMachine to = factory.getMachine(c.toMachineId());
+            return to.getInputsPerMinute(state.getSettings()).getOrDefault(c.resource(), 0f)
+                    - (factory.getIncoming(to.getId(), c.resource()) - c.amountPerMinute());
         }
-        float missing = to.getInputsPerMinute(state.getSettings()).getOrDefault(c.resource(), 0f)
+        FactoryMachine from = factory.getMachine(c.fromMachineId());
+        FactoryMachine to = c.toMachineId() == Factory.PORT ? null : factory.getMachine(c.toMachineId());
+        if (!from.isOpen() || to == null) {
+            return from.getOutputsPerMinute(state.getSettings()).getOrDefault(c.resource(), 0f)
+                    - (factory.getOutgoing(from.getId(), c.resource()) - c.amountPerMinute());
+        }
+        return to.getInputsPerMinute(state.getSettings()).getOrDefault(c.resource(), 0f)
                 - (factory.getIncoming(to.getId(), c.resource()) - c.amountPerMinute());
-        return Math.min(left, missing);
+    }
+
+    // clock speed in percent with 4 decimals like the game (e.g. 93.3333)
+    private static double clockPercent(FactoryMachine machine) {
+        return Math.round(machine.getClockSpeed() * 1_000_000d) / 10_000d;
     }
 
     private static double round(float value) {

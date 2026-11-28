@@ -107,9 +107,13 @@ class FactorySaveTest {
         // amount = min(left at source, missing at target)
         assertEquals(30f, factory.connect(miner.getId(), smelter1.getId(), Resource.IRON_ORE, settings).amountPerMinute(), 0.001f);
         assertEquals(30f, factory.connect(miner.getId(), smelter2.getId(), Resource.IRON_ORE, settings).amountPerMinute(), 0.001f);
-        // nothing left at the miner
-        assertThrows(IllegalArgumentException.class, () -> factory.connect(miner.getId(), sink.getId(), Resource.IRON_ORE, settings));
-        // wrong resource / direction / duplicate
+        // nothing left at the miner: shared, every belt gets a third
+        Connection toSink = factory.connect(miner.getId(), sink.getId(), Resource.IRON_ORE, settings);
+        assertEquals(20f, toSink.amountPerMinute(), 0.001f);
+        assertEquals(20f, factory.findConnection(miner.getId(), smelter1.getId(), Resource.IRON_ORE).amountPerMinute(), 0.001f);
+        factory.disconnect(toSink);
+        factory.changeConnectionAmount(factory.findConnection(miner.getId(), smelter1.getId(), Resource.IRON_ORE), 30f, settings);
+        assertEquals(30f, factory.findConnection(miner.getId(), smelter2.getId(), Resource.IRON_ORE).amountPerMinute(), 0.001f);        // wrong resource / direction / duplicate
         assertNotNull(factory.checkConnection(miner.getId(), smelter1.getId(), Resource.COPPER_ORE));
         assertNotNull(factory.checkConnection(smelter1.getId(), miner.getId(), Resource.IRON_INGOT));
         assertNotNull(factory.checkConnection(miner.getId(), smelter1.getId(), Resource.IRON_ORE));
@@ -124,6 +128,103 @@ class FactorySaveTest {
         smelter1.setRecipe(SmelterRecipes.COPPER_INGOT);
         assertEquals(2, factory.removeInvalidConnections());
         assertEquals(1, factory.getConnections().size());
+    }
+
+    @Test
+    void factoriesCanBeLinked() {
+        FactorySave save = new FactorySave("Links");
+        GameSettings settings = save.getSettings();
+        Factory smelting = save.addFactory("Smelting", 0, 0);
+        FactoryMachine smelter = smelting.addMachine(Machines.SMELTER);
+        smelter.setRecipe(SmelterRecipes.IRON_INGOT);
+        smelter.setQuantity(4);                                        // 120 ingot left, needs 120 ore
+        Factory plates = save.addFactory("Plates", 1, 0);
+        FactoryMachine constructor = plates.addMachine(Machines.CONSTRUCTOR);
+        constructor.setRecipe(ConstructorRecipes.IRON_PLATE);
+        constructor.setQuantity(2);                                    // needs 60 ingot
+        Factory rods = save.addFactory("Rods", 2, 0);
+        FactoryMachine rod = rods.addMachine(Machines.CONSTRUCTOR);
+        rod.setRecipe(ConstructorRecipes.IRON_ROD);
+        rod.setQuantity(8);                                            // needs 120 ingot
+
+        // nothing is at the factory ports until it is connected on purpose
+        assertTrue(smelting.getPortOutputs().isEmpty());
+        assertNotNull(save.checkLink(0, 1, Resource.IRON_INGOT));
+        assertEquals(2, smelting.connectPorts(settings));              // ore in, ingot out
+        assertEquals(120f, smelting.getPortInputs().get(Resource.IRON_ORE), 0.001f);
+        assertEquals(120f, smelting.getPortOutputs().get(Resource.IRON_INGOT), 0.001f);
+        assertTrue(smelting.getInputs(settings).isEmpty());           // nothing missing any more
+        assertEquals(0, smelting.connectPorts(settings));              // a second time: nothing to do
+        plates.connectPorts(settings);
+        rods.connectPorts(settings);
+
+        // amount = min(left, missing)
+        FactoryLink toPlates = save.link(0, 1, Resource.IRON_INGOT);
+        assertEquals(60f, toPlates.amountPerMinute(), 0.001f);
+        assertEquals(60f, save.link(0, 2, Resource.IRON_INGOT).amountPerMinute(), 0.001f);
+        assertEquals(0f, save.getLeft(0, Resource.IRON_INGOT), 0.001f);
+        assertEquals(60f, save.getMissing(2, Resource.IRON_INGOT), 0.001f);
+        // wrong direction / resource / itself
+        assertNotNull(save.checkLink(1, 0, Resource.IRON_INGOT));
+        assertNotNull(save.checkLink(0, 1, Resource.IRON_ORE));
+        assertNotNull(save.checkLink(0, 0, Resource.IRON_INGOT));
+        assertThrows(IllegalArgumentException.class, () -> save.link(0, 1, Resource.IRON_INGOT));
+
+        // stored in the json
+        FactorySave loaded = FactorySave.fromJson(save.toJson());
+        assertEquals(2, loaded.getLinks().size());
+
+        // removing a factory removes its links, the others get the new index
+        save.removeFactory(1);
+        assertEquals(1, save.getLinks().size());
+        assertEquals(new FactoryLink(0, 1, Resource.IRON_INGOT, 60f), save.getLinks().getFirst());
+
+        // more rods: not connected to the port by itself (only the button does that)
+        rod.setQuantity(10);
+        assertEquals(120f, rods.getPortInputs().get(Resource.IRON_INGOT), 0.001f);
+        assertEquals(30f, rods.getInputs(settings).get(Resource.IRON_INGOT), 0.001f);
+
+        // the rods get another recipe -> the port belt and then the link are no longer valid
+        rod.setRecipe(ConstructorRecipes.SCREWS);
+        rods.removeInvalidConnections();
+        assertEquals(1, save.removeInvalidLinks());
+    }
+
+    @Test
+    void fullOutputIsSharedWithANewBelt() {
+        GameSettings settings = new GameSettings();
+        Factory factory = new Factory("Share", 0, 0);
+        FactoryMachine smelter = factory.addMachine(Machines.SMELTER);
+        smelter.setRecipe(SmelterRecipes.IRON_INGOT);
+        smelter.setQuantity(8);                                        // 240 ingot
+        FactoryMachine first = factory.addMachine(Machines.CONSTRUCTOR);   // open: takes everything
+        FactoryMachine second = factory.addMachine(Machines.CONSTRUCTOR);
+        Connection a = factory.connect(smelter.getId(), first.getId(), Resource.IRON_INGOT, settings);
+        assertEquals(240f, a.amountPerMinute(), 0.001f);
+
+        // nothing left -> still possible, both get half
+        Connection b = factory.connect(smelter.getId(), second.getId(), Resource.IRON_INGOT, settings);
+        assertEquals(120f, b.amountPerMinute(), 0.001f);
+        a = factory.findConnection(smelter.getId(), first.getId(), Resource.IRON_INGOT);
+        assertEquals(120f, a.amountPerMinute(), 0.001f);
+
+        // one set to 100 -> the other gets the rest
+        factory.changeConnectionAmount(a, 100f, settings);
+        b = factory.findConnection(smelter.getId(), second.getId(), Resource.IRON_INGOT);
+        assertEquals(140f, b.amountPerMinute(), 0.001f);
+        assertTrue(factory.getProblems(settings).isEmpty());
+
+        // more than produced is allowed, the other stays, the smelter shows a problem
+        a = factory.findConnection(smelter.getId(), first.getId(), Resource.IRON_INGOT);
+        factory.changeConnectionAmount(a, 300f, settings);
+        assertEquals(140f, factory.findConnection(smelter.getId(), second.getId(), Resource.IRON_INGOT).amountPerMinute(), 0.001f);
+        assertFalse(factory.getProblems(settings).isEmpty());
+
+        // a target that needs less only gets what it needs
+        FactoryMachine plates = factory.addMachine(Machines.CONSTRUCTOR);
+        plates.setRecipe(ConstructorRecipes.IRON_PLATE);               // 30 ingot
+        Connection c = factory.connect(smelter.getId(), plates.getId(), Resource.IRON_INGOT, settings);
+        assertEquals(30f, c.amountPerMinute(), 0.001f);
     }
 
     @Test
@@ -178,12 +279,33 @@ class FactorySaveTest {
         assertEquals(2, factory.balance(miner.getId(), settings));
         assertTrue(factory.getProblems(settings).isEmpty());
 
-        // exact clock: 250 ore -> 9 smelters at 92.59 % (rounded down, nothing missing)
+        // exact clock: 250 ore -> 9 smelters at 92.5926 % (4 decimals in percent like the game)
         miner.setQuantity(1);
         miner.setClockSpeed(250f / 120f);                              // 250 ore
         smelter.setClockSpeed(1f);
         assertEquals(9, factory.balance(smelter.getId(), settings, true));
-        assertEquals(0.9259f, smelter.getClockSpeed(), 0.00005f);
+        assertEquals(0.925926f, smelter.getClockSpeed(), 0.000001f);
+        assertTrue(factory.getProblems(settings).isEmpty());
+        // nothing left over that would show up as "0.01" somewhere
+        assertTrue(factory.getOutputs(settings).keySet().stream().noneMatch(r -> r == Resource.IRON_ORE));
+
+        // 140 ingot into iron rods (15 each) -> 10 constructors at 93.3333 %, the belt stays 140
+        FactoryMachine ingots = factory.addMachine(Machines.SMELTER);
+        ingots.setRecipe(SmelterRecipes.IRON_INGOT);
+        ingots.setQuantity(8);                                         // 240 ingot (no ore connected, only an input)
+        FactoryMachine rods = factory.addMachine(Machines.CONSTRUCTOR);
+        rods.setRecipe(ConstructorRecipes.IRON_ROD);
+        FactoryMachine plates = factory.addMachine(Machines.CONSTRUCTOR);
+        plates.setRecipe(ConstructorRecipes.IRON_PLATE);
+        plates.setQuantity(8);                                         // could use 240
+        Connection rodBelt = factory.connect(ingots.getId(), rods.getId(), Resource.IRON_INGOT, settings);
+        factory.connect(ingots.getId(), plates.getId(), Resource.IRON_INGOT, settings);
+        factory.changeConnectionAmount(rodBelt, 140f, settings);       // plates get the other 100
+        assertEquals(100f, factory.findConnection(ingots.getId(), plates.getId(), Resource.IRON_INGOT).amountPerMinute(), 0.001f);
+        assertEquals(10, factory.balance(rods.getId(), settings, true));
+        assertEquals(0.933333f, rods.getClockSpeed(), 0.000001f);
+        // shown with 2 decimals: must be 140, not 139.99
+        assertEquals(140f, factory.findConnection(ingots.getId(), rods.getId(), Resource.IRON_INGOT).amountPerMinute(), 0.004f);
         assertTrue(factory.getProblems(settings).isEmpty());
 
         // not connected -> message

@@ -29,7 +29,12 @@ import java.util.Set;
 @NoArgsConstructor
 public class Factory {
 
-    private static final float EPSILON = 0.0001f;
+    // tolerance for float sums (amounts are shown with 2 decimals, so this is invisible)
+    private static final float EPSILON = 0.001f;
+
+    // machine id of the factory ports in a connection: from PORT = factory input (comes from outside / other
+    // factories), to PORT = factory output. Port connections are only made on purpose (connectPorts), never automatic.
+    public static final int PORT = -1;
 
     private String name;
     private int gridX;
@@ -94,15 +99,26 @@ public class Factory {
         if (problem != null) {
             throw new IllegalArgumentException(problem);
         }
+        FactoryMachine from = getMachine(fromMachineId);
+        FactoryMachine to = getMachine(toMachineId);
         float amount = getSuggestedAmount(fromMachineId, toMachineId, resource, settings);
         if (amount <= EPSILON) {
-            FactoryMachine from = getMachine(fromMachineId);
-            FactoryMachine to = getMachine(toMachineId);
-            boolean sourceEmpty = from.getOutputsPerMinute(settings).getOrDefault(resource, 0f)
-                    - getOutgoing(fromMachineId, resource) <= EPSILON;
-            throw new IllegalArgumentException(sourceEmpty
-                    ? name(from) + " has no " + resource.getDisplayName() + " left, all of it already goes to other machines"
-                    : name(to) + " already gets all the " + resource.getDisplayName() + " it needs");
+            if (missing(to, resource, settings, null) <= EPSILON) {
+                throw new IllegalArgumentException(name(to) + " already gets all the " + resource.getDisplayName() + " it needs");
+            }
+            // everything already goes to other machines: the output is shared, the new belt gets an equal part
+            // (at most what the target needs) and the other belts of this output get smaller
+            List<Connection> siblings = outgoing(fromMachineId, resource);
+            float produced = from.getOutputsPerMinute(settings).getOrDefault(resource, 0f);
+            amount = Math.min(produced / (siblings.size() + 1), missing(to, resource, settings, null));
+            if (amount <= EPSILON) {
+                throw new IllegalArgumentException(name(from) + " does not produce any " + resource.getDisplayName());
+            }
+            float sent = getOutgoing(fromMachineId, resource);
+            float factor = Math.max(0f, sent - amount) / sent;
+            for (Connection sibling : siblings) {
+                setConnectionAmount(sibling, Math.max(0.01f, sibling.amountPerMinute() * factor));
+            }
         }
         connect(fromMachineId, toMachineId, resource, amount);
         // an open machine (no recipe yet) gets its recipe once only one fits, the amount is then corrected
@@ -152,9 +168,14 @@ public class Factory {
                 missing(getMachine(toMachineId), resource, settings, null)));
     }
 
-    // what a machine can still send of a resource (without the given connection), open machines: unlimited
+    // machine at one end of a connection, null for the factory port
+    private FactoryMachine end(int id) {
+        return id == PORT ? null : getMachine(id);
+    }
+
+    // what a machine can still send of a resource (without the given connection), open machines / port: unlimited
     private float left(FactoryMachine machine, Resource resource, GameSettings settings, Connection without) {
-        if (machine.isOpen()) {
+        if (machine == null || machine.isOpen()) {
             return Float.MAX_VALUE;
         }
         float sent = getOutgoing(machine.getId(), resource) - (without == null ? 0f : without.amountPerMinute());
@@ -163,7 +184,7 @@ public class Factory {
 
     // what a machine still needs of a resource (without the given connection), sink / open machines: unlimited
     private float missing(FactoryMachine machine, Resource resource, GameSettings settings, Connection without) {
-        if (machine.isOpen() || machine.isAcceptingAnyItem()) {
+        if (machine == null || machine.isOpen() || machine.isAcceptingAnyItem()) {
             return Float.MAX_VALUE;
         }
         float got = getIncoming(machine.getId(), resource) - (without == null ? 0f : without.amountPerMinute());
@@ -303,8 +324,8 @@ public class Factory {
             if (c.fromMachineId() != machineId && c.toMachineId() != machineId) {
                 continue;
             }
-            float max = Math.min(left(getMachine(c.fromMachineId()), c.resource(), settings, c),
-                    missing(getMachine(c.toMachineId()), c.resource(), settings, c));
+            float max = Math.min(left(end(c.fromMachineId()), c.resource(), settings, c),
+                    missing(end(c.toMachineId()), c.resource(), settings, c));
             if (max <= EPSILON) {
                 connections.remove(c);
             } else if (c.amountPerMinute() > max + EPSILON) {
@@ -322,7 +343,7 @@ public class Factory {
     }
 
     // fitClock: the number of machines is rounded up and then the clock speed of all of them is lowered so they use
-    // exactly what comes in (e.g. 250 ore -> 9 smelters at 92.59 %), like in the game. Rounded down to 0.01 %.
+    // exactly what comes in (e.g. 250 ore -> 9 smelters at 92.5926 %), like in the game (4 decimals in percent).
     public int balance(int machineId, GameSettings settings, boolean fitClock) {
         FactoryMachine machine = getMachine(machineId);
         if (machine.isOpen()) {
@@ -334,11 +355,11 @@ public class Factory {
         if (!incoming.isEmpty() && !machine.isAcceptingAnyItem()) {
             // the scarcest input decides
             ratio = ratio(machine.getInputsPerMinute(settings), machine.getQuantity(), incoming,
-                    c -> left(getMachine(c.fromMachineId()), c.resource(), settings, c), false);
+                    c -> c.fromMachineId() == PORT ? c.amountPerMinute() : left(end(c.fromMachineId()), c.resource(), settings, c), false);
         } else if (!outgoing.isEmpty()) {
             // every consumer gets what it needs, a bit too much of a second output is left over
             ratio = ratio(machine.getOutputsPerMinute(settings), machine.getQuantity(), outgoing,
-                    c -> missing(getMachine(c.toMachineId()), c.resource(), settings, c), true);
+                    c -> c.toMachineId() == PORT ? c.amountPerMinute() : missing(end(c.toMachineId()), c.resource(), settings, c), true);
         } else {
             throw new IllegalArgumentException("Connect the machine first, it is balanced against its connections");
         }
@@ -348,7 +369,9 @@ public class Factory {
         int quantity = Math.max(1, (int) Math.ceil(ratio - 0.001f));
         if (fitClock) {
             double clock = machine.getClockSpeed() * ratio / quantity;
-            clock = Math.floor(clock * 10000 + 0.01) / 10000;
+            // 4 decimals in percent like the game (0.0001 %), rounded normally: a tiny bit more or less than needed is
+            // far below what the ui shows and inside the tolerance
+            clock = Math.round(clock * 1_000_000) / 1_000_000d;
             machine.setClockSpeed((float) Math.max(FactoryMachine.MIN_CLOCK_SPEED, Math.min(FactoryMachine.MAX_CLOCK_SPEED, clock)));
         }
         machine.setQuantity(quantity);
@@ -357,8 +380,8 @@ public class Factory {
             if (c.fromMachineId() != machineId && c.toMachineId() != machineId) {
                 continue;
             }
-            float max = Math.min(left(getMachine(c.fromMachineId()), c.resource(), settings, c),
-                    missing(getMachine(c.toMachineId()), c.resource(), settings, c));
+            float max = Math.min(left(end(c.fromMachineId()), c.resource(), settings, c),
+                    missing(end(c.toMachineId()), c.resource(), settings, c));
             if (max <= EPSILON) {
                 connections.remove(c);
             } else if (max < Float.MAX_VALUE / 2) {
@@ -388,11 +411,99 @@ public class Factory {
         return result;
     }
 
+    // ---------- Factory ports ----------
+
+    // Connects everything that machines still miss to the input port and everything that is left to the output port
+    // (once, when the user asks for it). Returns how many port belts were added / grew.
+    public int connectPorts(GameSettings settings) {
+        int changed = 0;
+        for (FactoryMachine machine : machines) {
+            if (machine.isOpen()) {
+                continue;
+            }
+            if (!machine.isAcceptingAnyItem()) {
+                for (Map.Entry<Resource, Float> in : machine.getInputsPerMinute(settings).entrySet()) {
+                    float missing = in.getValue() - getIncoming(machine.getId(), in.getKey());
+                    if (missing > EPSILON) {
+                        addToPort(PORT, machine.getId(), in.getKey(), missing);
+                        changed++;
+                    }
+                }
+            }
+            for (Map.Entry<Resource, Float> out : machine.getOutputsPerMinute(settings).entrySet()) {
+                float left = out.getValue() - getOutgoing(machine.getId(), out.getKey());
+                if (left > EPSILON) {
+                    addToPort(machine.getId(), PORT, out.getKey(), left);
+                    changed++;
+                }
+            }
+        }
+        return changed;
+    }
+
+    private void addToPort(int from, int to, Resource resource, float amount) {
+        Connection existing = findConnection(from, to, resource);
+        if (existing != null) {
+            setConnectionAmount(existing, existing.amountPerMinute() + amount);
+        } else {
+            connections.add(new Connection(from, to, resource, amount));
+        }
+    }
+
+    // what goes into the factory through its input port, per resource
+    public Map<Resource, Float> getPortInputs() {
+        return portSums(true);
+    }
+
+    // what leaves the factory through its output port, per resource
+    public Map<Resource, Float> getPortOutputs() {
+        return portSums(false);
+    }
+
+    private Map<Resource, Float> portSums(boolean in) {
+        Map<Resource, Float> result = new EnumMap<>(Resource.class);
+        for (Connection c : connections) {
+            if ((in ? c.fromMachineId() : c.toMachineId()) == PORT) {
+                result.merge(c.resource(), c.amountPerMinute(), Float::sum);
+            }
+        }
+        return result;
+    }
+
     public Connection findConnection(int fromMachineId, int toMachineId, Resource resource) {
         return connections.stream()
                 .filter(c -> c.fromMachineId() == fromMachineId && c.toMachineId() == toMachineId && c.resource() == resource)
                 .findFirst()
                 .orElse(null);
+    }
+
+    // Amount typed in by the user: the other belts of the same output share what is left (e.g. 240 produced, this one
+    // 100 -> the other one 140), each at most what its target needs. More than produced is allowed, then the other
+    // belts stay as they are and the source shows a problem. Returns the new connection.
+    public Connection changeConnectionAmount(Connection connection, float amountPerMinute, GameSettings settings) {
+        Connection changed = setConnectionAmount(connection, amountPerMinute);
+        FactoryMachine from = end(changed.fromMachineId());
+        if (from == null || from.isOpen()) {
+            return changed;
+        }
+        List<Connection> siblings = outgoing(changed.fromMachineId(), changed.resource()).stream()
+                .filter(c -> !c.equals(changed)).toList();
+        float rest = from.getOutputsPerMinute(settings).getOrDefault(changed.resource(), 0f) - amountPerMinute;
+        if (siblings.isEmpty() || rest <= EPSILON) {
+            return changed;
+        }
+        // the rest is shared in proportion to what the other belts had, each at most what its target needs
+        float before = (float) siblings.stream().mapToDouble(Connection::amountPerMinute).sum();
+        for (Connection sibling : siblings) {
+            float share = before > EPSILON ? rest * sibling.amountPerMinute() / before : rest / siblings.size();
+            float max = missing(end(sibling.toMachineId()), sibling.resource(), settings, sibling);
+            setConnectionAmount(sibling, Math.max(0.01f, Math.min(share, max)));
+        }
+        return changed;
+    }
+
+    private List<Connection> outgoing(int machineId, Resource resource) {
+        return connections.stream().filter(c -> c.fromMachineId() == machineId && c.resource() == resource).toList();
     }
 
     // Replaces the amount of an existing connection, returns the new connection
@@ -418,9 +529,12 @@ public class Factory {
     public int removeInvalidConnections() {
         int before = connections.size();
         connections.removeIf(c -> {
-            FactoryMachine from = findMachine(c.fromMachineId());
-            FactoryMachine to = findMachine(c.toMachineId());
-            return from == null || to == null || !canSupply(from, c.resource(), null) || !canAccept(to, c.resource(), null);
+            // a port end is always fine, the machine end must still make / need the resource
+            boolean fromOk = c.fromMachineId() == PORT || (findMachine(c.fromMachineId()) != null
+                    && canSupply(findMachine(c.fromMachineId()), c.resource(), null));
+            boolean toOk = c.toMachineId() == PORT || (findMachine(c.toMachineId()) != null
+                    && canAccept(findMachine(c.toMachineId()), c.resource(), null));
+            return !fromOk || !toOk;
         });
         return before - connections.size();
     }
@@ -500,7 +614,7 @@ public class Factory {
             machine.getInputsPerMinute(settings).forEach((resource, amount) -> result.merge(resource, amount, Float::sum));
         }
         for (Connection connection : connections) {
-            if (getMachine(connection.toMachineId()).isAcceptingAnyItem()) {
+            if (connection.toMachineId() != PORT && getMachine(connection.toMachineId()).isAcceptingAnyItem()) {
                 result.merge(connection.resource(), connection.amountPerMinute(), Float::sum);
             }
         }

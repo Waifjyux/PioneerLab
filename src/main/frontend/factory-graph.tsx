@@ -12,6 +12,7 @@ import {
     applyNodeChanges,
     getSmoothStepPath,
     useReactFlow,
+    useUpdateNodeInternals,
     type Connection,
     type Edge,
     type EdgeProps,
@@ -40,9 +41,10 @@ const MIN_FACTORY_HEIGHT = CELL_HEIGHT + HEADER + FOOTER;
 
 type Port = { resource: string; name: string; fluid: boolean; icon: string; amount: string; connected: string; status: string };
 
+// imports = what the factory needs from other factories, exports = what it has left for them
 type FactoryData = {
     index: number; name: string; x: number; y: number; width: number; height: number;
-    power: string; inputs: string; outputs: string; selected: boolean; empty: boolean;
+    power: string; imports: Port[]; exports: Port[]; selected: boolean; empty: boolean;
 };
 
 type MachineData = {
@@ -54,7 +56,7 @@ type MachineData = {
 
 type TransportRow = { name: string; count: number; utilization: string; best: boolean };
 type ModelEdge = {
-    id: string; from: string; to: string; resource: string; name: string; icon: string; label: string; fluid: boolean;
+    id: string; kind: 'belt' | 'link' | 'feed' | 'collect'; from: string; to: string; resource: string; name: string; icon: string; label: string; fluid: boolean;
     transport: TransportRow[]; selected: boolean; problem: boolean;
 };
 type PaletteEntry = { type: string; name: string; category: string };
@@ -63,9 +65,12 @@ type Model = { factories: Omit<FactoryData, 'empty'>[]; machines: MachineData[];
 type FactoryFlowNode = Node<FactoryData, 'factory'>;
 type MachineFlowNode = Node<MachineData, 'machine'>;
 type FlowNode = FactoryFlowNode | MachineFlowNode;
+// port = feed / collect belt between a factory port and a machine (thin, dashed, no label)
 type BeltData = { label: string; name: string; icon: string; fluid: boolean; problem: boolean; hovered: boolean;
-    transport: TransportRow[] };
+    transport: TransportRow[]; port?: 'feed' | 'collect' };
 type BeltFlowEdge = Edge<BeltData, 'belt'>;
+type LinkFlowEdge = Edge<BeltData, 'link'>;
+type FlowEdge = BeltFlowEdge | LinkFlowEdge;
 
 type Position2 = { id: string; x: number; y: number };
 type Events = {
@@ -81,11 +86,18 @@ type Events = {
 // without recipe)
 const OUT = 'out:';
 const IN = 'in:';
+// ports of a factory box (links between factories): "fout:IRON_PLATE" (has left), "fin:IRON_INGOT" (needs)
+const FOUT = 'fout:';
+const FIN = 'fin:';
+// hidden handles of the factory ports for the feed / collect belts (not connectable by the user)
+const FFEED = 'ffeed:';
+const FCOLLECT = 'fcollect:';
 const ANY = 'ANY';
 const DRAG_TYPE = 'application/x-pioneerlab-machine';
 
 // While the user drags a connection: which resources fit, from which side, items = at least one of them is an item
-type Dragging = { resources: Set<string>; items: boolean; from: 'source' | 'target'; nodeId: string } | null;
+// link = the drag started at a factory port (only factory ports match then, else only machine ports)
+type Dragging = { resources: Set<string>; items: boolean; from: 'source' | 'target'; nodeId: string; link: boolean } | null;
 const DraggingContext = createContext<Dragging>(null);
 
 function canMatch(dragging: Dragging, nodeId: string, side: 'source' | 'target'): dragging is NonNullable<Dragging> {
@@ -94,18 +106,59 @@ function canMatch(dragging: Dragging, nodeId: string, side: 'source' | 'target')
 
 // ---------- Factory box ----------
 
-function FactoryNode({ data }: NodeProps<FactoryFlowNode>) {
+// port of a factory box: drag from "has left" (bottom) to "needs" (top) of another factory
+function FactoryPortChip({ port, side, nodeId }: { port: Port; side: 'source' | 'target'; nodeId: string }) {
+    const dragging = useContext(DraggingContext);
+    const match = canMatch(dragging, nodeId, side) && dragging.link && dragging.resources.has(port.resource);
+    const dim = dragging !== null && dragging.link && !match && dragging.nodeId !== nodeId;
+    const unit = port.fluid ? ' m³/min' : '/min';
+    const verb = side === 'target' ? 'needs' : 'has left';
+    return (
+        <div className={`pl-chip pl-factory-chip ${dim ? 'pl-dim' : ''}`}
+             title={`${verb} ${port.amount}${unit} ${port.name}, ${port.connected}${unit} linked`}>
+            <Handle
+                type={side}
+                position={side === 'target' ? Position.Top : Position.Bottom}
+                id={(side === 'target' ? FIN : FOUT) + port.resource}
+                className={`pl-handle pl-link-handle ${match ? 'pl-match' : ''}`}
+            />
+            {/* the other side of the chip: where the feed / collect belts inside the factory start / end */}
+            <Handle
+                type={side === 'target' ? 'source' : 'target'}
+                position={side === 'target' ? Position.Bottom : Position.Top}
+                id={(side === 'target' ? FFEED : FCOLLECT) + port.resource}
+                className="pl-hidden-handle"
+                isConnectable={false}
+            />
+            <img className="pl-chip-icon" src={port.icon} alt="" width={18} height={18} draggable={false} />
+            <span className={`pl-chip-amount pl-${port.status}`}>{port.amount}</span>
+            <span className="pl-chip-name">{port.name}</span>
+        </div>
+    );
+}
+
+function FactoryNode({ id, data }: NodeProps<FactoryFlowNode>) {
+    // new port chips = new handles: React Flow has to measure them again before belts / links can attach
+    const updateNodeInternals = useUpdateNodeInternals();
+    const ports = [...data.imports, ...data.exports].map((p) => p.resource).join(',');
+    useEffect(() => updateNodeInternals(id), [id, ports, updateNodeInternals]);
     return (
         <div className={`pl-factory ${data.selected ? 'pl-selected' : ''}`} style={{ width: data.width, height: data.height }}>
+            {data.imports.length > 0 && (
+                <div className="pl-factory-ports pl-factory-in" title="Needs from other factories">
+                    {data.imports.map((p) => <FactoryPortChip key={p.resource} port={p} side="target" nodeId={id} />)}
+                </div>
+            )}
             <div className="pl-factory-head">
                 <span className="pl-factory-name">{data.name?.trim() || 'Unnamed factory'}</span>
                 {data.power && <span className={`pl-factory-power ${data.power.startsWith('-') ? 'pl-negative' : ''}`}>{data.power}</span>}
             </div>
             {data.empty && <div className="pl-factory-empty">Drag machines from the left edge in here</div>}
-            <div className="pl-factory-foot">
-                {data.inputs && <div title={data.inputs}><b>Needs</b> {data.inputs}</div>}
-                {data.outputs && <div title={data.outputs}><b>Makes</b> {data.outputs}</div>}
-            </div>
+            {data.exports.length > 0 && (
+                <div className="pl-factory-ports pl-factory-out" title="Left for other factories">
+                    {data.exports.map((p) => <FactoryPortChip key={p.resource} port={p} side="source" nodeId={id} />)}
+                </div>
+            )}
         </div>
     );
 }
@@ -114,7 +167,7 @@ function FactoryNode({ data }: NodeProps<FactoryFlowNode>) {
 
 function PortChip({ port, side, nodeId }: { port: Port; side: 'source' | 'target'; nodeId: string }) {
     const dragging = useContext(DraggingContext);
-    const match = canMatch(dragging, nodeId, side) && dragging.resources.has(port.resource);
+    const match = canMatch(dragging, nodeId, side) && !dragging.link && dragging.resources.has(port.resource);
     const dim = dragging !== null && !match && dragging.nodeId !== nodeId;
     const unit = port.fluid ? ' m³/min' : '/min';
     const title = port.status === 'pending'
@@ -188,14 +241,60 @@ function MachineNode({ id, data }: NodeProps<MachineFlowNode>) {
 
 // ---------- Conveyor belt / pipe (90° corners) ----------
 
+// ---------- Belt routing ----------
+// Machines only stand inside their grid cell (box 200 x 160, gaps of 60 px sideways and 80 px up / down), so a belt
+// that stays in the gaps never runs through a machine: next row = straight through the gap between the rows,
+// further = into the gap below the source, sideways into the lane between two columns, along it and from above
+// into the target. A small offset per belt keeps belts that share a gap / lane apart.
+
+const ROW_GAP = 40;  // half of the gap between two rows
+
+function laneOffset(id: string): number {
+    let h = 0;
+    for (let i = 0; i < id.length; i++) {
+        h = (h * 31 + id.charCodeAt(i)) | 0;
+    }
+    return (Math.abs(h) % 5 - 2) * 7;  // -14 .. 14
+}
+
+function beltPoints(id: string, sx: number, sy: number, tx: number, ty: number, drop = ROW_GAP): [number, number][] {
+    const off = laneOffset(id);
+    if (ty > sy && ty - sy < CELL_HEIGHT) {
+        const mid = (sy + ty) / 2 + off;
+        return Math.abs(tx - sx) < 1 ? [[sx, sy], [tx, ty]] : [[sx, sy], [sx, mid], [tx, mid], [tx, ty]];
+    }
+    const below = sy + drop + off;
+    const above = ty - ROW_GAP + off;
+    const column = Math.floor(sx / CELL_WIDTH) * CELL_WIDTH;
+    const lane = (tx >= sx ? column + CELL_WIDTH : column) + off;
+    return [[sx, sy], [sx, below], [lane, below], [lane, above], [tx, above], [tx, ty]];
+}
+
+// svg path through the points, belts with hard 90 degree corners, pipes with round ones
+function beltPath(points: [number, number][], radius: number): string {
+    let d = `M ${points[0][0]} ${points[0][1]}`;
+    for (let i = 1; i < points.length; i++) {
+        const [x, y] = points[i];
+        if (radius > 0 && i < points.length - 1) {
+            const [px, py] = points[i - 1];
+            const [nx, ny] = points[i + 1];
+            const r = Math.min(radius, Math.hypot(x - px, y - py) / 2, Math.hypot(nx - x, ny - y) / 2);
+            const inX = x - Math.sign(x - px) * r, inY = y - Math.sign(y - py) * r;
+            const outX = x + Math.sign(nx - x) * r, outY = y + Math.sign(ny - y) * r;
+            d += ` L ${inX} ${inY} Q ${x} ${y} ${outX} ${outY}`;
+        } else {
+            d += ` L ${x} ${y}`;
+        }
+    }
+    return d;
+}
+
 function BeltEdge(props: EdgeProps<BeltFlowEdge>) {
-    const { id, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, data, selected } = props;
-    const [path] = getSmoothStepPath({
-        sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition,
-        borderRadius: data?.fluid ? 12 : 0,
-        offset: 20,
-    });
-    const kind = data?.fluid ? 'pl-pipe' : 'pl-belt';
+    const { id, sourceX, sourceY, targetX, targetY, data, selected } = props;
+    // feed belts start above the box: first down past the head of the factory, then into the lanes
+    const drop = data?.port === 'feed' ? HEADER : ROW_GAP;
+    const path = beltPath(beltPoints(id, sourceX, sourceY, targetX, targetY, drop), data?.fluid ? 12 : 0);
+    const kind = `${data?.fluid ? 'pl-pipe' : 'pl-belt'} ${data?.port ? 'pl-port-belt' : ''}`;
     const state = `${selected ? 'pl-selected' : ''} ${data?.problem ? 'pl-problem' : ''}`;
     return (
         <>
@@ -203,11 +302,13 @@ function BeltEdge(props: EdgeProps<BeltFlowEdge>) {
             <path d={path} className={`pl-line-top ${kind} ${state}`} />
             <BaseEdge id={id} path={path} className={`pl-line-flow ${kind} ${state}`} interactionWidth={24} />
             <EdgeLabelRenderer>
-                {/* label next to the belt, not on top of it */}
-                <div className={`pl-edge-label ${state}`}
-                     style={{ transform: `translate(12px, -50%) translate(${targetX}px, ${targetY - 30}px)` }}>
-                    {data?.label}
-                </div>
+                {/* label next to the belt, not on top of it (feed / collect belts: the port chip shows the amount) */}
+                {!data?.port && (
+                    <div className={`pl-edge-label ${state}`}
+                         style={{ transform: `translate(12px, -50%) translate(${targetX}px, ${targetY - 30}px)` }}>
+                        {data?.label}
+                    </div>
+                )}
                 {data?.hovered && (
                     <div className="pl-transport-tip"
                          style={{ transform: `translate(12px, -100%) translate(${targetX}px, ${targetY - 46}px)` }}>
@@ -235,8 +336,30 @@ function BeltEdge(props: EdgeProps<BeltFlowEdge>) {
     );
 }
 
+// link between two factories: a wide dashed logistics line with rounded corners, label in the middle
+function LinkEdge(props: EdgeProps<LinkFlowEdge>) {
+    const { id, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, data, selected } = props;
+    const [path, labelX, labelY] = getSmoothStepPath({
+        sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition, borderRadius: 24, offset: 30,
+    });
+    const state = `${selected ? 'pl-selected' : ''} ${data?.problem ? 'pl-problem' : ''}`;
+    return (
+        <>
+            <path d={path} className={`pl-link-base ${state}`} />
+            <BaseEdge id={id} path={path} className={`pl-link-line ${state}`} interactionWidth={28} />
+            <EdgeLabelRenderer>
+                <div className={`pl-edge-label pl-link-label ${state}`}
+                     style={{ transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)` }}>
+                    {data?.icon && <img src={data.icon} alt="" width={16} height={16} />}
+                    {data?.label}
+                </div>
+            </EdgeLabelRenderer>
+        </>
+    );
+}
+
 const nodeTypes = { factory: FactoryNode, machine: MachineNode };
-const edgeTypes = { belt: BeltEdge };
+const edgeTypes = { belt: BeltEdge, link: LinkEdge };
 
 // ---------- Model -> React Flow ----------
 
@@ -263,20 +386,34 @@ function toNodes(model: Model): FlowNode[] {
     return [...factories, ...machines];
 }
 
-function toEdges(model: Model, hovered: string | null): BeltFlowEdge[] {
+function toEdges(model: Model, hovered: string | null): FlowEdge[] {
     const sinks = new Set(model.machines.filter((m) => m.acceptsAnyItem).map((m) => `m:${m.factory}:${m.id}`));
-    return model.edges.map((e) => ({
-        id: e.id,
-        type: 'belt',
-        source: e.from,
-        target: e.to,
-        sourceHandle: OUT + e.resource,
-        targetHandle: sinks.has(e.to) ? IN + ANY : IN + e.resource,
-        selected: e.selected,
-        zIndex: e.id === hovered ? 3 : 1,
-        data: { label: e.label, name: e.name, icon: e.icon, fluid: e.fluid, problem: e.problem,
-            hovered: e.id === hovered, transport: e.transport },
-    }));
+    return model.edges.map((e) => {
+        const data = { label: e.label, name: e.name, icon: e.icon, fluid: e.fluid, problem: e.problem,
+            hovered: e.id === hovered, transport: e.transport };
+        if (e.kind === 'link') {
+            return { id: e.id, type: 'link' as const, source: e.from, target: e.to, sourceHandle: FOUT + e.resource,
+                targetHandle: FIN + e.resource, selected: e.selected, zIndex: 4, data };
+        }
+        if (e.kind === 'feed' || e.kind === 'collect') {
+            const feed = e.kind === 'feed';
+            return { id: e.id, type: 'belt' as const, source: e.from, target: e.to,
+                sourceHandle: feed ? FFEED + e.resource : OUT + e.resource,
+                targetHandle: feed ? IN + e.resource : FCOLLECT + e.resource,
+                selected: e.selected, zIndex: e.id === hovered ? 3 : 1, data: { ...data, port: e.kind } };
+        }
+        return {
+            id: e.id,
+            type: 'belt' as const,
+            source: e.from,
+            target: e.to,
+            sourceHandle: OUT + e.resource,
+            targetHandle: sinks.has(e.to) ? IN + ANY : IN + e.resource,
+            selected: e.selected,
+            zIndex: e.id === hovered ? 3 : 1,
+            data,
+        };
+    });
 }
 
 // The factory boxes are wrapped around their machines (live while dragging)
@@ -437,6 +574,11 @@ function Graph({ model, events }: { model: Model; events: Events }) {
     const isValidConnection = useCallback((c: Connection | Edge) => {
         const source = c.sourceHandle ?? '';
         const target = c.targetHandle ?? '';
+        // factory "has left" -> another factory "needs", same resource
+        if (source.startsWith(FOUT) || target.startsWith(FIN)) {
+            return c.source !== c.target && source.startsWith(FOUT) && target.startsWith(FIN)
+                && source.substring(FOUT.length) === target.substring(FIN.length);
+        }
         if (c.source === c.target || !source.startsWith(OUT) || !target.startsWith(IN)) {
             return false;
         }
@@ -459,6 +601,11 @@ function Graph({ model, events }: { model: Model; events: Events }) {
     }, [machinesById, fluids]);
 
     const handleConnect = useCallback((c: Connection) => {
+        const sourceHandle = c.sourceHandle ?? '';
+        if (sourceHandle.startsWith(FOUT)) {
+            events.onConnect({ from: c.source, to: c.target, resource: sourceHandle.substring(FOUT.length) });
+            return;
+        }
         const out = (c.sourceHandle ?? '').substring(OUT.length);
         const wanted = (c.targetHandle ?? '').substring(IN.length);
         const resource = out !== ANY ? out : wanted;
@@ -469,10 +616,16 @@ function Graph({ model, events }: { model: Model; events: Events }) {
 
     const handleConnectStart = useCallback((_: unknown, params: OnConnectStartParams) => {
         const handle = params.handleId ?? '';
-        const resource = handle.startsWith(OUT) ? handle.substring(OUT.length) : handle.substring(IN.length);
         if (!params.nodeId || !params.handleType) {
             return;
         }
+        if (handle.startsWith(FOUT) || handle.startsWith(FIN)) {
+            const linked = handle.substring(handle.indexOf(':') + 1);
+            setDragging({ resources: new Set([linked]), items: !fluids.has(linked), from: params.handleType,
+                nodeId: params.nodeId, link: true });
+            return;
+        }
+        const resource = handle.startsWith(OUT) ? handle.substring(OUT.length) : handle.substring(IN.length);
         let resources: string[] = [];
         if (resource !== ANY) {
             resources = [resource];
@@ -482,7 +635,7 @@ function Graph({ model, events }: { model: Model; events: Events }) {
         }
         if (resources.length > 0) {
             setDragging({ resources: new Set(resources), items: resources.some((r) => !fluids.has(r)),
-                from: params.handleType, nodeId: params.nodeId });
+                from: params.handleType, nodeId: params.nodeId, link: false });
         }
     }, [machinesById, fluids]);
 

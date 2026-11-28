@@ -29,8 +29,10 @@ public class FactoryGraph extends ReactAdapterComponent implements HasSize {
                        String status) {
     }
 
+    // imports = what the factory needs from outside (connected = linked from other factories), exports = what it has
+    // left (connected = linked to other factories)
     public record FactoryBox(int index, String name, double x, double y, double width, double height,
-                             String power, String inputs, String outputs, boolean selected) {
+                             String power, List<Port> imports, List<Port> exports, boolean selected) {
     }
 
     // openInputs / openOutputs: machine without recipe yet, resources it can still take / send (null otherwise)
@@ -41,9 +43,12 @@ public class FactoryGraph extends ReactAdapterComponent implements HasSize {
                               boolean selected, boolean problem) {
     }
 
+    // kind = "belt" (between machines of a factory), "link" (between two factories), "feed" (factory input port ->
+    // machine that still misses it) or "collect" (machine with something left -> factory output port); feed / collect
+    // are not stored, they follow from what is missing / left
     // transport = belts / pipes needed per tier (shown when hovering the connection)
-    public record Edge(String id, String from, String to, String resource, String name, String icon, String label,
-                       boolean fluid, List<TransportRow> transport, boolean selected, boolean problem) {
+    public record Edge(String id, String kind, String from, String to, String resource, String name, String icon,
+                       String label, boolean fluid, List<TransportRow> transport, boolean selected, boolean problem) {
     }
 
     // e.g. "Mk.1", 2 (belts), "75 %", best = smallest tier where one belt / pipe is enough

@@ -126,8 +126,10 @@ factory-graph {
     box-shadow: 0 0 0 3px rgba(255, 209, 102, 0.25), 0 4px 14px var(--pl-shadow);
 }
 
+/* more delivered / sent than needed: only a hint (some players build for more on purpose), not an error */
 .pl-machine.pl-problem {
-    border-color: var(--pl-red);
+    border-color: var(--pl-warn);
+    border-style: dashed;
 }
 
 .pl-machine-body {
@@ -251,7 +253,7 @@ factory-graph {
 .pl-partial { color: var(--pl-item); }
 .pl-full { color: var(--pl-green); }
 .pl-pending { color: var(--pl-select); }
-.pl-over { color: var(--pl-red); }
+.pl-over { color: var(--pl-warn); }
 
 .pl-graph .pl-handle {
     width: 14px;
@@ -357,11 +359,11 @@ factory-graph {
 }
 
 .pl-line-top.pl-problem {
-    stroke: #7a2a2a;
+    stroke: #6b5520;
 }
 
 .pl-graph .react-flow__edge-path.pl-line-flow.pl-problem {
-    stroke: var(--pl-red);
+    stroke: var(--pl-warn);
 }
 
 /* labels above the belts and machines */
@@ -389,8 +391,9 @@ factory-graph {
 }
 
 .pl-edge-label.pl-problem {
-    border-color: var(--pl-red);
-    color: var(--pl-red);
+    border-color: var(--pl-warn);
+    border-style: dashed;
+    color: var(--pl-warn);
 }
 
 .pl-edge-label.pl-selected {
@@ -545,4 +548,103 @@ factory-graph {
 .pl-transport-tip tr.pl-best td {
     color: var(--pl-green);
     font-weight: 700;
+}
+
+/* ---------- Factory ports and links between factories ---------- */
+
+/* needs (above the box) and has left (bottom of the box): chips with a handle to drag a link */
+.pl-factory-ports {
+    pointer-events: all;
+    position: absolute;
+    left: 14px;
+    right: 14px;
+    display: flex;
+    flex-wrap: nowrap;
+    justify-content: center;
+    gap: 8px;
+    overflow: visible;
+}
+
+.pl-factory-in {
+    top: -34px;
+}
+
+.pl-factory-out {
+    bottom: 8px;
+}
+
+.pl-factory-chip {
+    flex: 0 0 auto;
+    background: var(--pl-label-bg);
+    border: 1px solid var(--pl-factory-border);
+    border-radius: 6px;
+    padding: 3px 8px;
+    position: relative;
+}
+
+.pl-factory-in .pl-factory-chip {
+    padding-top: 6px;
+}
+
+.pl-graph .pl-handle.pl-link-handle {
+    background: #8a6cff;
+    border-radius: 3px;
+}
+
+.pl-link-base {
+    fill: none;
+    stroke: var(--pl-bg);
+    stroke-width: 9px;
+    opacity: 0.85;
+}
+
+.pl-graph .react-flow__edge-path.pl-link-line {
+    stroke: #8a6cff;
+    stroke-width: 4px;
+    stroke-dasharray: 10 7;
+    animation: pl-link-flow 1.2s linear infinite;
+}
+
+.pl-graph .react-flow__edge-path.pl-link-line.pl-selected {
+    stroke: var(--pl-select);
+}
+
+.pl-graph .react-flow__edge-path.pl-link-line.pl-problem {
+    stroke: var(--pl-warn);
+}
+
+.pl-link-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    border-color: #8a6cff;
+}
+
+@keyframes pl-link-flow {
+    to {
+        stroke-dashoffset: -17;
+    }
+}
+
+/* feed / collect belts between the factory ports and the machines: thinner, dashed, no animation */
+.pl-graph .pl-hidden-handle {
+    opacity: 0;
+    width: 1px;
+    height: 1px;
+    min-width: 0;
+    min-height: 0;
+    border: none;
+    pointer-events: none;
+}
+
+.pl-line-base.pl-port-belt,
+.pl-line-top.pl-port-belt {
+    stroke-width: 5px;
+    opacity: 0.55;
+}
+
+.pl-graph .react-flow__edge-path.pl-line-flow.pl-port-belt {
+    stroke: #8a6cff;
+    stroke-dasharray: 2 8;
+    opacity: 0.8;
 }
