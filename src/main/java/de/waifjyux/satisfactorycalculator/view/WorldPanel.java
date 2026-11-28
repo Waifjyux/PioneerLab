@@ -68,11 +68,12 @@ class WorldPanel extends Div {
         addClassName("pl-drawer");
         addClassName("pl-drawer-right");
 
-        Div tab = new Div(VaadinIcon.GLOBE.create(), new Span("World"));
+        Div tab = new Div(new Span("World"));
         tab.addClassName("pl-drawer-tab");
 
         saveName.setValueChangeMode(ValueChangeMode.LAZY);
         saveName.setWidthFull();
+        saveName.setMaxLength(SaveLimits.MAX_NAME);
         saveName.addValueChangeListener(e -> {
             if (!updating) {
                 state.getSave().setName(e.getValue());

@@ -387,4 +387,84 @@ class FactorySaveTest {
         assertEquals(60f, copper.getOutputs(settings).get(Resource.COPPER_INGOT), 0.001f);
     }
 
+    // edited / broken saves must not get in (they would break the page later), the examples are fine
+    @Test
+    void brokenSavesAreRefused() throws Exception {
+        for (String file : List.of("/saves/iron-and-copper.json", "/saves/example-world.json")) {
+            try (var in = getClass().getResourceAsStream(file)) {
+                FactorySave ok = FactorySave.fromJson(new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8));
+                assertNull(SaveLimits.problem(ok), file);
+            }
+        }
+        FactorySave save = new FactorySave("Broken");
+        Factory factory = save.addFactory("A", 0, 0);
+        FactoryMachine smelter = factory.addMachine(Machines.SMELTER);
+        smelter.setRecipe(SmelterRecipes.IRON_INGOT);
+        assertNull(SaveLimits.problem(save));
+
+        // belt to a machine that does not exist
+        factory.getConnections().add(new Connection(smelter.getId(), 99, Resource.IRON_INGOT, 10));
+        assertNotNull(SaveLimits.problem(save));
+        factory.getConnections().clear();
+        // negative / endless amounts
+        factory.getConnections().add(new Connection(Factory.PORT, smelter.getId(), Resource.IRON_ORE, -5));
+        assertNotNull(SaveLimits.problem(save));
+        factory.getConnections().clear();
+        factory.getConnections().add(new Connection(Factory.PORT, smelter.getId(), Resource.IRON_ORE, Float.POSITIVE_INFINITY));
+        assertNotNull(SaveLimits.problem(save));
+        factory.getConnections().clear();
+        // link to a factory that does not exist / to itself
+        save.getLinks().add(new FactoryLink(0, 5, Resource.IRON_INGOT, 10));
+        assertNotNull(SaveLimits.problem(save));
+        save.getLinks().clear();
+        save.getLinks().add(new FactoryLink(0, 0, Resource.IRON_INGOT, 10));
+        assertNotNull(SaveLimits.problem(save));
+        save.getLinks().clear();
+        // endless name
+        factory.setName("x".repeat(SaveLimits.MAX_NAME + 1));
+        assertNotNull(SaveLimits.problem(save));
+        factory.setName("A");
+        // too many machines in one box
+        smelter.setQuantity(SaveLimits.MAX_QUANTITY + 1);
+        assertNotNull(SaveLimits.problem(save));
+        smelter.setQuantity(1);
+        assertNull(SaveLimits.problem(save));
+    }
+
+    // bigger example world (also handy to load in the ui): reinforced plates linked into a modular frame factory,
+    // coal and biomass power, factory ports and a link between factories
+    @Test
+    void exampleWorldWithLinksAndPower() throws Exception {
+        String json;
+        try (var in = getClass().getResourceAsStream("/saves/example-world.json")) {
+            json = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        }
+        FactorySave save = FactorySave.fromJson(json);
+        GameSettings settings = save.getSettings();
+        assertEquals(4, save.getFactories().size());
+        assertEquals(1, save.getLinks().size());
+        for (Factory factory : save.getFactories()) {
+            assertEquals(List.of(), factory.getProblems(settings), factory.getName());
+        }
+
+        // 8 assemblers make 40 reinforced plates for the output port, 30 go to the modular frames, 10 are left
+        assertEquals(40f, save.getFactories().get(0).getPortOutputs().get(Resource.REINFORCED_IRON_PLATE), 0.001f);
+        assertEquals(10f, save.getLeft(0, Resource.REINFORCED_IRON_PLATE), 0.001f);
+        assertEquals(0f, save.getMissing(1, Resource.REINFORCED_IRON_PLATE), 0.001f);
+        Factory frames = save.getFactories().get(1);
+        assertEquals(Map.of(), frames.getInputs(settings));
+        assertEquals(20f, frames.getPortOutputs().get(Resource.MODULAR_FRAME), 0.001f);
+
+        // 16 coal generators (75 MW each) with exactly their coal and water, 6 biomass burners (30 MW each)
+        assertEquals(1200f, save.getFactories().get(2).getPowerProduction(settings), 0.01f);
+        assertEquals(Map.of(), save.getFactories().get(2).getInputs(settings));
+        assertEquals(180f, save.getFactories().get(3).getPowerProduction(settings), 0.01f);
+        // the biofuel constructor at 40 % still needs its biomass from outside
+        assertEquals(48f, save.getFactories().get(3).getInputs(settings).get(Resource.BIOMASS), 0.001f);
+
+        // the port sums are computed, not stored
+        assertFalse(save.toJson().contains("portInputs"));
+        assertEquals(save.toJson(), FactorySave.fromJson(save.toJson()).toJson());
+    }
+
 }

@@ -1,0 +1,290 @@
+{
+  "name" : "My save",
+  "factories" : [ {
+    "name" : "Reinforced Plates",
+    "gridX" : 0,
+    "gridY" : 0,
+    "connections" : [ {
+      "fromMachineId" : 3,
+      "toMachineId" : 2,
+      "resource" : "IRON_ROD",
+      "amountPerMinute" : 120.0
+    }, {
+      "fromMachineId" : 5,
+      "toMachineId" : 3,
+      "resource" : "IRON_INGOT",
+      "amountPerMinute" : 120.0
+    }, {
+      "fromMachineId" : 5,
+      "toMachineId" : 4,
+      "resource" : "IRON_INGOT",
+      "amountPerMinute" : 360.0
+    }, {
+      "fromMachineId" : 6,
+      "toMachineId" : 5,
+      "resource" : "IRON_ORE",
+      "amountPerMinute" : 480.0
+    }, {
+      "fromMachineId" : 4,
+      "toMachineId" : 1,
+      "resource" : "IRON_PLATE",
+      "amountPerMinute" : 240.0
+    }, {
+      "fromMachineId" : 2,
+      "toMachineId" : 1,
+      "resource" : "SCREW",
+      "amountPerMinute" : 480.0
+    }, {
+      "fromMachineId" : 1,
+      "toMachineId" : -1,
+      "resource" : "REINFORCED_IRON_PLATE",
+      "amountPerMinute" : 40.0
+    } ],
+    "machines" : [ {
+      "id" : 1,
+      "machine" : "ASSEMBLER",
+      "recipe" : "REINFORCED_IRON_PLATE",
+      "extractedResource" : null,
+      "nodeQuality" : null,
+      "clockSpeed" : 1.0,
+      "somersloops" : 0,
+      "quantity" : 8,
+      "x" : 520.0,
+      "y" : 1200.0
+    }, {
+      "id" : 2,
+      "machine" : "CONSTRUCTOR",
+      "recipe" : "SCREWS",
+      "extractedResource" : null,
+      "nodeQuality" : null,
+      "clockSpeed" : 1.0,
+      "somersloops" : 0,
+      "quantity" : 12,
+      "x" : 520.0,
+      "y" : 960.0
+    }, {
+      "id" : 3,
+      "machine" : "CONSTRUCTOR",
+      "recipe" : "IRON_ROD",
+      "extractedResource" : null,
+      "nodeQuality" : null,
+      "clockSpeed" : 1.0,
+      "somersloops" : 0,
+      "quantity" : 8,
+      "x" : 520.0,
+      "y" : 720.0
+    }, {
+      "id" : 4,
+      "machine" : "CONSTRUCTOR",
+      "recipe" : "IRON_PLATE",
+      "extractedResource" : null,
+      "nodeQuality" : null,
+      "clockSpeed" : 1.0,
+      "somersloops" : 0,
+      "quantity" : 12,
+      "x" : 260.0,
+      "y" : 720.0
+    }, {
+      "id" : 5,
+      "machine" : "SMELTER",
+      "recipe" : "IRON_INGOT",
+      "extractedResource" : null,
+      "nodeQuality" : null,
+      "clockSpeed" : 1.0,
+      "somersloops" : 0,
+      "quantity" : 16,
+      "x" : 520.0,
+      "y" : 480.0
+    }, {
+      "id" : 6,
+      "machine" : "MINER_MK1",
+      "recipe" : null,
+      "extractedResource" : "IRON_ORE",
+      "nodeQuality" : "PURE",
+      "clockSpeed" : 1.0,
+      "somersloops" : 0,
+      "quantity" : 4,
+      "x" : 520.0,
+      "y" : 240.0
+    } ],
+    "x" : 240.0,
+    "y" : 180.0
+  }, {
+    "name" : "Mod Frames",
+    "gridX" : 0,
+    "gridY" : 0,
+    "connections" : [ {
+      "fromMachineId" : 2,
+      "toMachineId" : 1,
+      "resource" : "IRON_ROD",
+      "amountPerMinute" : 120.0
+    }, {
+      "fromMachineId" : 3,
+      "toMachineId" : 2,
+      "resource" : "IRON_INGOT",
+      "amountPerMinute" : 120.0
+    }, {
+      "fromMachineId" : 4,
+      "toMachineId" : 3,
+      "resource" : "IRON_ORE",
+      "amountPerMinute" : 120.0
+    }, {
+      "fromMachineId" : -1,
+      "toMachineId" : 1,
+      "resource" : "REINFORCED_IRON_PLATE",
+      "amountPerMinute" : 30.0
+    }, {
+      "fromMachineId" : 1,
+      "toMachineId" : -1,
+      "resource" : "MODULAR_FRAME",
+      "amountPerMinute" : 20.0
+    } ],
+    "machines" : [ {
+      "id" : 1,
+      "machine" : "ASSEMBLER",
+      "recipe" : "MODULAR_FRAME",
+      "extractedResource" : null,
+      "nodeQuality" : null,
+      "clockSpeed" : 1.0,
+      "somersloops" : 0,
+      "quantity" : 10,
+      "x" : 1040.0,
+      "y" : 960.0
+    }, {
+      "id" : 2,
+      "machine" : "CONSTRUCTOR",
+      "recipe" : "IRON_ROD",
+      "extractedResource" : null,
+      "nodeQuality" : null,
+      "clockSpeed" : 1.0,
+      "somersloops" : 0,
+      "quantity" : 8,
+      "x" : 1040.0,
+      "y" : 720.0
+    }, {
+      "id" : 3,
+      "machine" : "SMELTER",
+      "recipe" : "IRON_INGOT",
+      "extractedResource" : null,
+      "nodeQuality" : null,
+      "clockSpeed" : 1.0,
+      "somersloops" : 0,
+      "quantity" : 4,
+      "x" : 1040.0,
+      "y" : 480.0
+    }, {
+      "id" : 4,
+      "machine" : "MINER_MK1",
+      "recipe" : null,
+      "extractedResource" : "IRON_ORE",
+      "nodeQuality" : "NORMAL",
+      "clockSpeed" : 1.0,
+      "somersloops" : 0,
+      "quantity" : 2,
+      "x" : 1040.0,
+      "y" : 240.0
+    } ],
+    "x" : 1020.0,
+    "y" : 180.0
+  }, {
+    "name" : "Coal Power",
+    "gridX" : 0,
+    "gridY" : 0,
+    "connections" : [ {
+      "fromMachineId" : 1,
+      "toMachineId" : 3,
+      "resource" : "COAL",
+      "amountPerMinute" : 240.0
+    }, {
+      "fromMachineId" : 2,
+      "toMachineId" : 3,
+      "resource" : "WATER",
+      "amountPerMinute" : 720.0
+    } ],
+    "machines" : [ {
+      "id" : 1,
+      "machine" : "MINER_MK1",
+      "recipe" : null,
+      "extractedResource" : "COAL",
+      "nodeQuality" : "NORMAL",
+      "clockSpeed" : 1.0,
+      "somersloops" : 0,
+      "quantity" : 4,
+      "x" : 1040.0,
+      "y" : -480.0
+    }, {
+      "id" : 2,
+      "machine" : "WATER_EXTRACTOR",
+      "recipe" : null,
+      "extractedResource" : "WATER",
+      "nodeQuality" : "NORMAL",
+      "clockSpeed" : 0.75,
+      "somersloops" : 0,
+      "quantity" : 8,
+      "x" : 1300.0,
+      "y" : -480.0
+    }, {
+      "id" : 3,
+      "machine" : "COAL_GENERATOR",
+      "recipe" : "COAL",
+      "extractedResource" : null,
+      "nodeQuality" : null,
+      "clockSpeed" : 1.0,
+      "somersloops" : 0,
+      "quantity" : 16,
+      "x" : 1040.0,
+      "y" : -240.0
+    } ],
+    "x" : 1020.0,
+    "y" : -540.0
+  }, {
+    "name" : "Biomass",
+    "gridX" : 0,
+    "gridY" : 0,
+    "connections" : [ {
+      "fromMachineId" : 1,
+      "toMachineId" : 2,
+      "resource" : "SOLID_BIOFUEL",
+      "amountPerMinute" : 24.0
+    } ],
+    "machines" : [ {
+      "id" : 1,
+      "machine" : "CONSTRUCTOR",
+      "recipe" : "SOLID_BIOFUEL",
+      "extractedResource" : null,
+      "nodeQuality" : null,
+      "clockSpeed" : 0.4,
+      "somersloops" : 0,
+      "quantity" : 1,
+      "x" : 260.0,
+      "y" : -480.0
+    }, {
+      "id" : 2,
+      "machine" : "BIOMASS_BURNER",
+      "recipe" : "SOLID_BIOFUEL",
+      "extractedResource" : null,
+      "nodeQuality" : null,
+      "clockSpeed" : 1.0,
+      "somersloops" : 0,
+      "quantity" : 6,
+      "x" : 260.0,
+      "y" : -240.0
+    } ],
+    "x" : 240.0,
+    "y" : -540.0
+  } ],
+  "links" : [ {
+    "fromFactory" : 0,
+    "toFactory" : 1,
+    "resource" : "REINFORCED_IRON_PLATE",
+    "amountPerMinute" : 30.0
+  } ],
+  "settings" : {
+    "altRecipes" : "ALL",
+    "powerConsumptionMultiplier" : 1.0,
+    "recipeCostMultiplier" : 1.0,
+    "selectedAltRecipes" : [ ],
+    "spaceElevatorCostMultiplier" : 1.0
+  },
+  "version" : "0.1.0"
+}

@@ -77,7 +77,7 @@ public class CalculatorView extends Div {
 
         graph.setSizeFull();
         // top bar, below it the grid with the drawers and the selection bar on top
-        Div stage = new Div(graph, new WorldPanel(state), new SelectionBar(state, this::openAutoSetup));
+        Div stage = new Div(graph, new WorldPanel(state), new TablePanel(state), new SelectionBar(state, this::openAutoSetup));
         stage.addClassName("pl-stage");
         add(new TopBar(state), stage);
 

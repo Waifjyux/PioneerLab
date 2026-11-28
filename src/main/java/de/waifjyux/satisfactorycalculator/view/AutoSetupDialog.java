@@ -95,6 +95,7 @@ class AutoSetupDialog extends Dialog {
 
         amount.setValue(10d);
         amount.setMin(0.01);
+        amount.setMax(de.waifjyux.satisfactorycalculator.backend.ui.SaveLimits.MAX_AMOUNT);
         amount.setSuffixComponent(new Span("/min"));
         amount.setWidth("140px");
         amount.addValueChangeListener(e -> replan());
@@ -161,7 +162,8 @@ class AutoSetupDialog extends Dialog {
     private void replan() {
         Resource item = target.getValue();
         Double perMinute = amount.getValue();
-        if (item == null || perMinute == null || perMinute <= 0) {
+        if (item == null || perMinute == null || perMinute <= 0
+                || perMinute > de.waifjyux.satisfactorycalculator.backend.ui.SaveLimits.MAX_AMOUNT) {
             plan = null;
             grid.setItems(List.of());
             summary.removeAll();

@@ -38,6 +38,7 @@ class SelectionBar extends Div {
 
     private final CalculatorState state;
     private final Div transportOverview = new Div();
+    private boolean shownEmptyFactory;           // the factory bar shows Auto setup (empty) or Connect to ports
     private final java.util.function.IntConsumer autoSetup;
 
     SelectionBar(CalculatorState state, java.util.function.IntConsumer autoSetup) {
@@ -46,7 +47,10 @@ class SelectionBar extends Div {
         addClassName("pl-selection");
         transportOverview.addClassName("pl-transport");
         state.addListener(this, change -> {
-            if (change != CalculatorState.Change.DATA) {
+            // a factory that got its first machine (or lost its last one) switches Auto setup / Connect to ports
+            boolean factoryChanged = change == CalculatorState.Change.DATA && state.isFactorySelected()
+                    && shownEmptyFactory != state.getFactory().getMachines().isEmpty();
+            if (change != CalculatorState.Change.DATA || factoryChanged) {
                 rebuild();
             } else {
                 updateTransport();
@@ -87,6 +91,8 @@ class SelectionBar extends Div {
     private void buildFactory(Factory factory) {
         TextField name = new TextField();
         name.setPlaceholder("Factory name");
+        name.setMaxLength(de.waifjyux.satisfactorycalculator.backend.ui.SaveLimits.MAX_NAME);
+        shownEmptyFactory = factory.getMachines().isEmpty();
         name.setValue(factory.getName() == null ? "" : factory.getName());
         name.setValueChangeMode(ValueChangeMode.LAZY);
         name.addValueChangeListener(e -> {
@@ -412,6 +418,7 @@ class SelectionBar extends Div {
         NumberField amount = new NumberField();
         amount.setSuffixComponent(new Span(Format.unit(resource)));
         amount.setMin(0.01);
+        amount.setMax(de.waifjyux.satisfactorycalculator.backend.ui.SaveLimits.MAX_AMOUNT);
         amount.setWidth("150px");
         amount.setValue(round(connection.amountPerMinute()));
         amount.addValueChangeListener(e -> {
@@ -462,6 +469,7 @@ class SelectionBar extends Div {
         NumberField amount = new NumberField();
         amount.setSuffixComponent(new Span(Format.unit(resource)));
         amount.setMin(0.01);
+        amount.setMax(de.waifjyux.satisfactorycalculator.backend.ui.SaveLimits.MAX_AMOUNT);
         amount.setWidth("150px");
         amount.setValue(round(link.amountPerMinute()));
         amount.addValueChangeListener(e -> {

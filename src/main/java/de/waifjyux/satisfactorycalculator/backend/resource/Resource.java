@@ -71,7 +71,7 @@ public enum Resource {
     // ---------- Standard parts ----------
     IRON_PLATE("Iron Plate"),
     IRON_ROD("Iron Rod"),
-    SCREW("Screw"),
+    SCREW("Screws"),
     REINFORCED_IRON_PLATE("Reinforced Iron Plate"),
     MODULAR_FRAME("Modular Frame"),
     HEAVY_MODULAR_FRAME("Heavy Modular Frame"),

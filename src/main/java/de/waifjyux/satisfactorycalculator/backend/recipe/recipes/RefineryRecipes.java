@@ -368,8 +368,9 @@ public enum RefineryRecipes implements MachineRecipe {
             )
     )),
 
-    ALT_TURBOFUEL(new Recipe(
-            "Turbofuel", true,
+    // a normal recipe in 1.2 (unlocked in the MAM), not an alternate
+    TURBOFUEL(new Recipe(
+            "Turbofuel", false,
             List.of(
                 new RecipeThroughput(Resource.FUEL, 6f, 22.5f),
                 new RecipeThroughput(Resource.COMPACTED_COAL, 4f, 15f)

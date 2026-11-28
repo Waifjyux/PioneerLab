@@ -331,7 +331,7 @@ html.pl-light {
 .pl-selection {
     position: absolute;
     left: 50%;
-    bottom: 16px;
+    bottom: 40px; /* room for the "Table" tab at the bottom edge */
     transform: translateX(-50%);
     z-index: 5;
     display: flex;
@@ -684,4 +684,51 @@ html.pl-light {
 /* room around the divider between undo / redo and the "Satisfactory 1.2" bubble */
 .pl-topbar-actions .pl-topbar-sep {
     margin: 0 10px 0 6px;
+}
+
+/* ---------- Table drawer at the bottom edge ---------- */
+
+.pl-drawer.pl-drawer-bottom {
+    top: auto;
+    left: 50%;
+    bottom: 0;
+    flex-direction: column;
+    align-items: center;
+    width: min(1200px, calc(100% - 120px));
+    transform: translate(-50%, 42vh);
+}
+
+.pl-drawer-bottom .pl-drawer-tab {
+    writing-mode: horizontal-tb;
+    margin: 0 0 -1px;
+    padding: 5px 18px;
+    border-bottom: none;
+    border-radius: 8px 8px 0 0;
+}
+
+.pl-drawer-bottom .pl-drawer-content {
+    width: 100%;
+    height: 42vh;
+    padding: 8px 12px 12px;
+    border-radius: 10px 10px 0 0;
+}
+
+.pl-drawer.pl-drawer-bottom:hover,
+.pl-drawer.pl-drawer-bottom:focus-within,
+.pl-drawer.pl-drawer-bottom:has([opened]) {
+    transform: translate(-50%, 0);
+}
+
+.pl-net-missing {
+    color: var(--pl-item);
+    font-weight: 700;
+}
+
+.pl-net-left {
+    color: var(--pl-green);
+    font-weight: 700;
+}
+
+.pl-net-even {
+    color: var(--lumo-secondary-text-color);
 }

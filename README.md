@@ -1,7 +1,18 @@
-# PioneerLab
+<p align="center">
+  <img src="docs/logo.svg" alt="PioneerLab logo" width="120">
+</p>
 
-A production planner for **Satisfactory 1.2**. Build your factories on a grid, drop machines into them, connect them
-with belts and pipes and see right away what goes in, what comes out and how much power it all needs.
+<h1 align="center">PioneerLab</h1>
+
+A production planner for **Satisfactory 1.2**, made for **first-time pioneers**. Build your factories on a grid,
+drop machines into them, connect them with belts and pipes and see right away what goes in, what comes out and how
+much power it all needs.
+
+**Who it is for:** players who are new to Satisfactory and don't want to be overwhelmed. PioneerLab looks more like
+building in the game than like a spreadsheet: start with one miner and one smelter, and add more when you need it.
+Nothing has to be understood up front – the recipe follows from what you connect, the number of machines can be set
+with one click, and hints are just hints. If you are a veteran looking for perfect ratios over your whole world,
+an optimizing planner like Satisfactory Tools is probably the better fit.
 
 > Work in progress – the basics work, more features are coming step by step.
 
@@ -13,6 +24,11 @@ with belts and pipes and see right away what goes in, what comes out and how muc
   itself; the recipe list only shows recipes that fit the connections
 - **Auto balance** – one click sets the number of machines so everything that comes in is used, optionally with
   the exact clock speed (e.g. 9 smelters at 92.59 %)
+- **Auto setup** – "I need 40 Modular Frames per minute": the whole chain is planned and built, with base or
+  alternate recipes, and any step can come from outside instead
+- **Factories together** – connect what one factory has left to what another one needs
+- **Overview table** – everything made and used in your world, per resource and per factory
+- **Undo / redo** (Ctrl+Z / Ctrl+Y)
 - **Overclocking and Somersloops** with the correct power formula
 - **Belt and pipe overview** – hover over a belt to see how many belts of each tier you need and how full they are
 - **Alternate recipes** – off, only the ones you unlocked, or all
@@ -33,15 +49,16 @@ Needs Java 21.
 ```
 
 Then open http://localhost:8080. An example world to try out (iron and copper) is in
-`src/test/resources/saves/iron-and-copper.json` – copy the text and paste it via **World → Load (paste text)**.
+`src/test/resources/saves/iron-and-copper.json`, a bigger one with linked factories and power in
+`src/test/resources/saves/example-world.json` – copy the text and paste it via **World → Load (paste text)**.
 
 ## Roadmap
 
-- [ ] recipe lookup / planner ("what do I need for 10 Heavy Modular Frames per minute?")
-- [ ] connections between factories
 - [ ] belt / pipe tier per connection with a warning when it is too slow
-- [ ] undo / redo
 - [ ] saves as files and shared sessions
+- [ ] splitters, mergers and storage as buffers
+- [ ] transport type between factories (belt, train, truck, drone)
+- [ ] smarter planning (fewest buildings / least power, reuse of byproducts)
 
 ## Hobby project
 

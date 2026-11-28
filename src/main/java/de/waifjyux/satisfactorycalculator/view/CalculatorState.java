@@ -28,7 +28,7 @@ class CalculatorState {
 
     // undo history: at most this many steps and roughly this much text (a big world is ~100 kB of json)
     private static final int MAX_STEPS = 100;
-    private static final int MAX_HISTORY_CHARS = 4_000_000;
+    private static final int MAX_HISTORY_CHARS = 1_000_000;
 
     // what changed, so the selection bar only rebuilds when the selection changes (keeps focus in its fields)
     enum Change { DATA, SELECTION, SAVE }

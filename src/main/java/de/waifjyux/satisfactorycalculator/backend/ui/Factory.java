@@ -1,5 +1,6 @@
 package de.waifjyux.satisfactorycalculator.backend.ui;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import de.waifjyux.satisfactorycalculator.backend.machine.MachineResourceExtraction;
 import de.waifjyux.satisfactorycalculator.backend.machine.Machines;
 import de.waifjyux.satisfactorycalculator.backend.recipe.MachineRecipe;
@@ -451,11 +452,13 @@ public class Factory {
     }
 
     // what goes into the factory through its input port, per resource
+    @JsonIgnore // computed from the port belts, not stored
     public Map<Resource, Float> getPortInputs() {
         return portSums(true);
     }
 
     // what leaves the factory through its output port, per resource
+    @JsonIgnore // computed from the port belts, not stored
     public Map<Resource, Float> getPortOutputs() {
         return portSums(false);
     }
