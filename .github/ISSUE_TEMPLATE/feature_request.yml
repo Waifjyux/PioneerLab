@@ -1,0 +1,26 @@
+name: 💡 Idea / feature request
+description: Something you would like PioneerLab to do
+labels: ["idea"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        PioneerLab is made for **first-time pioneers**, so simple and clear usually wins over more options.
+        Please check the roadmap in the README first – it might already be planned.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What do you want to plan or do?
+      description: Describe the situation, not only the button you would add.
+      placeholder: When I build my first steel factory I never know how many coal miners I need ...
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How could it work?
+  - type: textarea
+    id: save
+    attributes:
+      label: Save file (optional)
+      description: If it is about a factory you built, drag your save file in here (World → Save → Download file).

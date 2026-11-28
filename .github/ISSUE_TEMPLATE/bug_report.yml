@@ -1,0 +1,45 @@
+name: 🐛 Bug report
+description: Something does not work or a number / recipe is wrong
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping to make PioneerLab better! The most helpful thing is **your save file** –
+        with it I can see exactly what you see.
+
+        **How to get it:** World (right edge) → **Save** → **Download file**, then drag the `.json` file into the
+        "Save file" box below.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect and what happened instead?
+      placeholder: |
+        I connected a Smelter to a Constructor and picked Iron Rod.
+        I expected 15 Iron Ingot per minute, but it shows 30.
+    validations:
+      required: true
+  - type: textarea
+    id: save
+    attributes:
+      label: Save file
+      description: Drag your downloaded `pioneerlab-....json` file in here (or paste the text from World → Save → Copy text).
+      placeholder: Drop your save file here
+    validations:
+      required: true
+  - type: textarea
+    id: screenshot
+    attributes:
+      label: Screenshot (optional)
+      description: A screenshot often helps a lot, you can paste it right in here.
+  - type: input
+    id: browser
+    attributes:
+      label: Browser (optional)
+      placeholder: e.g. Chrome on Windows, Firefox on Linux
+  - type: input
+    id: version
+    attributes:
+      label: PioneerLab version (optional)
+      description: Shown next to the logo in the top bar, e.g. v0.1.0

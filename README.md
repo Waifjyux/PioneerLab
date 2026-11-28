@@ -85,7 +85,8 @@ and how it should work, and I review and test the results.
   handling, machines without a recipe, auto balance, belt / pipe tiers and the alternate recipe settings
 - most of the tests
 
-If you find a wrong value, please open an issue.
+If you find a wrong value or a bug, please [open an issue](https://github.com/Waifjyux/PioneerLab/issues/new/choose) and attach your save file
+(World → Save → Download file) – with it I can see exactly what you see.
 
 ## License
 
