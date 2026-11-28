@@ -6,6 +6,8 @@ services:
     build: .
     restart: unless-stopped
     environment:
+      # public address for link previews / search engines (canonical url, og:image)
+      PIONEERLAB_PUBLIC_URL: https://${DOMAIN}
       PIONEERLAB_LEGAL_NAME: ${LEGAL_NAME:-}
       PIONEERLAB_LEGAL_ADDRESS: ${LEGAL_ADDRESS:-}
       PIONEERLAB_LEGAL_EMAIL: ${LEGAL_EMAIL:-}

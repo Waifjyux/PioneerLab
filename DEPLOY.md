@@ -22,6 +22,16 @@ docker compose up -d --build
 The first build takes a few minutes (Maven and the frontend). Then open `https://<your domain>`.
 Logs: `docker compose logs -f pioneerlab`.
 
+## Search engines and link previews
+
+The page carries a description, Open Graph tags (preview picture `social-preview.png` when the link is posted on
+Reddit / Discord / ...), structured data and a short text for crawlers without JavaScript, plus `robots.txt`,
+`sitemap.xml` and `llms.txt` (a summary for AI assistants). The address comes from `DOMAIN` in `.env`;
+`robots.txt`, `sitemap.xml` and `llms.txt` contain `pioneer-lab.net` – change them if you host it under another domain.
+
+After the first start: add the domain to the [Google Search Console](https://search.google.com/search-console)
+(and Bing Webmaster Tools), verify it with a DNS TXT record and submit `https://<your domain>/sitemap.xml`.
+
 ## Legal notice and privacy policy
 
 The privacy policy (`/privacy`) is always there and describes what PioneerLab does: no tracking, no third party

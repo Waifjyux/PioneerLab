@@ -1,0 +1,36 @@
+# PioneerLab
+
+> Free, open source production planner for the game Satisfactory (version 1.2), made for first-time pioneers
+> (beginners). It runs in the browser at https://pioneer-lab.net, no account, no install.
+
+PioneerLab is meant to feel like building in the game instead of filling in a spreadsheet. Players put factories
+as boxes on a grid, drag machines (miners, smelters, constructors, assemblers, generators, ...) into them and connect
+them with conveyor belts and pipes. The tool shows what goes in, what comes out and how much power is needed.
+
+## What it can do
+
+- Grid layout like in the game: machines snap into cells, belts and pipes with 90 degree corners, the needed belt /
+  pipe tier (Mk.1–6) on hover.
+- Connect first, the recipe follows: a machine without recipe picks it from what is connected.
+- Auto balance: number of machines and exact clock speed for what comes in.
+- Auto setup: plans and builds a whole production chain for a target, e.g. "40 Modular Frames per minute", with base
+  or alternate recipes; any step can come from outside the factory instead.
+- Links between factories, overview table of everything made and used, power per factory.
+- Overclocking (1–250 %), Somersloops, alternate recipes (off / picked / all), Advanced Game Settings multipliers.
+- Save and load as a .json file, undo / redo, light and dark mode.
+- Game data: all 276 machine recipes of Satisfactory 1.2, machines, power values, extraction rates and generator
+  fuels, checked against the game's own CommunityResources/Docs file.
+
+## Who it is for
+
+New players who do not want to be overwhelmed. Veterans who want world-wide optimisation (fewest resources, best
+alternate recipes) are better served by an optimizing planner such as Satisfactory Tools.
+
+## Links
+
+- App: https://pioneer-lab.net
+- Source code (AGPL-3.0): https://github.com/Waifjyux/PioneerLab
+- Bugs / ideas: https://github.com/Waifjyux/PioneerLab/issues
+
+PioneerLab is a non-commercial fan project and not affiliated with Coffee Stain Studios. Satisfactory is a trademark
+of Coffee Stain Studios.

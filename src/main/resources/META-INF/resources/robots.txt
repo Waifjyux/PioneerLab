@@ -1,0 +1,5 @@
+# PioneerLab – everything may be indexed, also by AI crawlers
+User-agent: *
+Allow: /
+
+Sitemap: https://pioneer-lab.net/sitemap.xml
