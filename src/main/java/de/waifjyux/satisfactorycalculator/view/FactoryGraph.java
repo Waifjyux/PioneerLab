@@ -1,0 +1,126 @@
+package de.waifjyux.satisfactorycalculator.view;
+
+import com.vaadin.flow.component.HasSize;
+import com.vaadin.flow.component.Tag;
+import com.vaadin.flow.component.dependency.JsModule;
+import com.vaadin.flow.component.dependency.NpmPackage;
+import com.vaadin.flow.component.react.ReactAdapterComponent;
+import com.vaadin.flow.function.SerializableConsumer;
+
+import java.util.List;
+
+/**
+ * The full screen grid (React Flow, see src/main/frontend/factory-graph.tsx): factory boxes with machines inside,
+ * connections as conveyor belts / pipes with 90° corners, machine palette on the left edge.
+ * The server is the single source of truth: it sends the whole {@link Model}, the client only reports
+ * what the user did and waits for the next model.
+ * Node ids: factory "f:0", machine "m:0:3" (factory index : machine id), edge "0|1|2|IRON_ORE".
+ */
+@Tag("factory-graph")
+@JsModule("./factory-graph.tsx")
+@NpmPackage(value = "@xyflow/react", version = "12.3.6")
+public class FactoryGraph extends ReactAdapterComponent implements HasSize {
+
+    // ---------- Model sent to the client ----------
+
+    // status: none (nothing connected), partial, full, over (more connected than produced / needed),
+    // pending (connection to a machine that has no recipe yet). icon = picture url of the resource
+    public record Port(String resource, String name, boolean fluid, String icon, String amount, String connected,
+                       String status) {
+    }
+
+    public record FactoryBox(int index, String name, double x, double y, double width, double height,
+                             String power, String inputs, String outputs, boolean selected) {
+    }
+
+    // openInputs / openOutputs: machine without recipe yet, resources it can still take / send (null otherwise)
+    public record MachineNode(int factory, int id, String type, String title, String recipe, String info,
+                              boolean missing, double x, double y,
+                              List<Port> inputs, List<Port> outputs, boolean acceptsAnyItem,
+                              List<String> openInputs, List<String> openOutputs,
+                              boolean selected, boolean problem) {
+    }
+
+    // transport = belts / pipes needed per tier (shown when hovering the connection)
+    public record Edge(String id, String from, String to, String resource, String name, String icon, String label,
+                       boolean fluid, List<TransportRow> transport, boolean selected, boolean problem) {
+    }
+
+    // e.g. "Mk.1", 2 (belts), "75 %", best = smallest tier where one belt / pipe is enough
+    public record TransportRow(String name, int count, String utilization, boolean best) {
+    }
+
+    public record PaletteEntry(String type, String name, String category) {
+    }
+
+    public record Model(List<FactoryBox> factories, List<MachineNode> machines, List<Edge> edges,
+                        List<PaletteEntry> palette, List<String> images, List<String> fluids,
+                        long version) {
+    }
+
+    // ---------- Events from the client ----------
+
+    public record Position(String id, double x, double y) {
+    }
+
+    // positions of all moved nodes (factory boxes and machines) after a drag
+    public record MoveEvent(List<Position> nodes) {
+    }
+
+    public record ConnectEvent(String from, String to, String resource) {
+    }
+
+    // id = node / edge id, empty = nothing selected
+    public record SelectEvent(String id) {
+    }
+
+    public record DeleteEvent(List<String> ids) {
+    }
+
+    // machine from the palette dropped on the grid, factory = index of the box below or -1
+    public record DropEvent(String type, int factory, double x, double y) {
+    }
+
+    // "New factory" clicked, (x, y) = middle of the visible grid
+    public record NewFactoryEvent(double x, double y) {
+    }
+
+    public FactoryGraph() {
+        setState("model", new Model(List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), 0));
+        getElement().getStyle().set("display", "block");
+    }
+
+    public void setModel(Model model) {
+        setState("model", model);
+    }
+
+    public void onMove(SerializableConsumer<MoveEvent> listener) {
+        listen("graph-move", MoveEvent.class, listener);
+    }
+
+    public void onConnect(SerializableConsumer<ConnectEvent> listener) {
+        listen("graph-connect", ConnectEvent.class, listener);
+    }
+
+    public void onSelect(SerializableConsumer<SelectEvent> listener) {
+        listen("graph-select", SelectEvent.class, listener);
+    }
+
+    public void onDelete(SerializableConsumer<DeleteEvent> listener) {
+        listen("graph-delete", DeleteEvent.class, listener);
+    }
+
+    public void onDrop(SerializableConsumer<DropEvent> listener) {
+        listen("graph-drop", DropEvent.class, listener);
+    }
+
+    public void onNewFactory(SerializableConsumer<NewFactoryEvent> listener) {
+        listen("graph-new-factory", NewFactoryEvent.class, listener);
+    }
+
+    private <T> void listen(String event, Class<T> type, SerializableConsumer<T> listener) {
+        getElement().addEventListener(event, e -> listener.accept(readFromJson(e.getEventData().get("event.detail"), type)))
+                .addEventData("event.detail");
+    }
+
+}

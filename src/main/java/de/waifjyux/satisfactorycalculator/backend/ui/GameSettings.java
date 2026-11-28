@@ -1,8 +1,12 @@
 package de.waifjyux.satisfactorycalculator.backend.ui;
 
+import de.waifjyux.satisfactorycalculator.backend.recipe.MachineRecipe;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+
+import java.util.Set;
+import java.util.TreeSet;
 
 /**
  * Game settings of a save (Satisfactory 1.2, Creative Mode / Advanced Game Settings). 1 = default.
@@ -20,6 +24,34 @@ public class GameSettings {
 
     // Space Elevator Deliverable Cost Multiplier (0.25 - 2, 5, 10, 25, 50, 100), not used in calculations yet
     private float spaceElevatorCostMultiplier = 1f;
+
+    // Which alternate recipes can be chosen (in game they are unlocked with hard drives)
+    private AltRecipes altRecipes = AltRecipes.ALL;
+
+    // Alternate recipes that are unlocked when altRecipes = SELECTED, keys from key(recipe)
+    private Set<String> selectedAltRecipes = new TreeSet<>();
+
+    public enum AltRecipes {
+        NONE, SELECTED, ALL
+    }
+
+    // true if the recipe can be chosen: normal recipes / fuels always, alternates depending on altRecipes
+    public boolean isAllowed(MachineRecipe recipe) {
+        if (!recipe.getRecipe().isAltRecipe()) {
+            return true;
+        }
+        return switch (altRecipes) {
+            case NONE -> false;
+            case ALL -> true;
+            case SELECTED -> selectedAltRecipes.contains(key(recipe));
+        };
+    }
+
+    // unique name of a recipe over all machines, e.g. "ConstructorRecipes.ALT_CAST_SCREWS"
+    public static String key(MachineRecipe recipe) {
+        Enum<?> constant = (Enum<?>) recipe;
+        return constant.getDeclaringClass().getSimpleName() + "." + constant.name();
+    }
 
     public String toJson() {
         return Json.write(this);

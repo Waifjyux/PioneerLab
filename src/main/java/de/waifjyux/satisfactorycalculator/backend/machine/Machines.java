@@ -5,6 +5,8 @@ import de.waifjyux.satisfactorycalculator.backend.recipe.MachineRecipe;
 import de.waifjyux.satisfactorycalculator.backend.recipe.recipes.*;
 import lombok.Getter;
 
+import java.util.List;
+
 /**
  * Every machine as a single shared instance for easy access, e.g. {@code Machines.ASSEMBLER.getMachine()}.
  * recipeType = the recipe/fuel enum of the machine (null if it has none, e.g. miners),
@@ -56,6 +58,11 @@ public enum Machines {
 
     public boolean hasRecipes() {
         return recipeType != null;
+    }
+
+    // All recipes / fuels of this machine, empty if it has none
+    public List<MachineRecipe> getRecipes() {
+        return hasRecipes() ? List.of(recipeType.getEnumConstants()) : List.of();
     }
 
     // Resolves a recipe of this machine by its enum constant name (e.g. "TIME_CRYSTAL"), used for json loading

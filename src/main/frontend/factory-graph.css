@@ -1,0 +1,548 @@
+/* colors come from styles.css (html, light / dark theme) */
+factory-graph {
+    display: block;
+}
+
+.pl-graph {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    outline: none;
+    background: var(--pl-bg);
+}
+
+.pl-graph .react-flow {
+    --xy-background-color: var(--pl-bg);
+    --xy-background-pattern-color: var(--pl-grid);
+}
+
+/* ---------- Factory box ---------- */
+
+.pl-factory {
+    position: relative;
+    box-sizing: border-box;
+    border: 2px dashed var(--pl-factory-border);
+    border-radius: 10px;
+    background: rgba(242, 163, 58, 0.035);
+    color: var(--pl-text);
+}
+
+.pl-factory.pl-selected {
+    border: 2px solid var(--pl-select);
+}
+
+.pl-factory-head {
+    pointer-events: all;
+    cursor: grab;
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 40px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 0 16px;
+    background: var(--pl-factory-head);
+    border-radius: 8px 8px 0 0;
+}
+
+.pl-factory-name {
+    font-weight: 800;
+    font-size: 16px;
+    letter-spacing: 0.3px;
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.pl-factory-power {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--pl-green);
+}
+
+.pl-factory-power.pl-negative {
+    color: var(--pl-item);
+}
+
+.pl-factory-empty {
+    position: absolute;
+    inset: 40px 0 40px 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--pl-muted);
+    font-size: 14px;
+}
+
+.pl-factory-foot {
+    pointer-events: all;
+    position: absolute;
+    left: 16px;
+    right: 16px;
+    bottom: 6px;
+    font-size: 12px;
+    color: var(--pl-muted);
+    line-height: 16px;
+}
+
+.pl-factory-foot div {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.pl-factory-foot b {
+    color: var(--pl-text);
+    margin-right: 4px;
+}
+
+/* ---------- Machine box ---------- */
+
+/* the node is one grid cell, the visible box sits inside with a small gap */
+.pl-cell {
+    box-sizing: border-box;
+    padding: 40px 30px; /* gap between machines: 60 px sideways, 80 px up / down for the belts */
+}
+
+.pl-machine {
+    pointer-events: all;
+    width: 100%;
+    height: 100%;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    background: var(--pl-machine-bg);
+    border: 2px solid var(--pl-border);
+    border-radius: 8px;
+    color: var(--pl-text);
+    box-shadow: 0 4px 14px var(--pl-shadow);
+}
+
+.pl-machine.pl-selected {
+    border-color: var(--pl-select);
+    box-shadow: 0 0 0 3px rgba(255, 209, 102, 0.25), 0 4px 14px var(--pl-shadow);
+}
+
+.pl-machine.pl-problem {
+    border-color: var(--pl-red);
+}
+
+.pl-machine-body {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 0 10px;
+    min-height: 0;
+}
+
+.pl-machine-text {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.pl-machine-title {
+    font-weight: 700;
+    font-size: 14px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.pl-machine-recipe {
+    font-size: 12px;
+    color: var(--pl-item);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.pl-machine-recipe.pl-missing {
+    color: var(--pl-red);
+    font-weight: 700;
+}
+
+.pl-machine-info {
+    font-size: 11px;
+    color: var(--pl-muted);
+}
+
+/* inputs on top, outputs at the bottom: the handles sit on the edge of the box */
+.pl-ports {
+    display: flex;
+    gap: 4px;
+    padding: 0 6px;
+    height: 30px;
+    flex-shrink: 0;
+}
+
+.pl-ports-in {
+    align-items: flex-start;
+}
+
+.pl-ports-out {
+    align-items: flex-end;
+}
+
+.pl-chip {
+    position: relative;
+    flex: 1 1 0;
+    min-width: 0;
+    display: flex;
+    justify-content: center;
+    align-items: baseline;
+    align-items: center;
+    gap: 3px;
+    font-size: 11px;
+    padding: 6px 2px;
+    white-space: nowrap;
+}
+
+.pl-chip-icon {
+    flex-shrink: 0;
+    border-radius: 3px;
+}
+
+/* more than 2 ports: only icon + amount, the name is in the tooltip */
+.pl-compact .pl-chip-name {
+    display: none;
+}
+
+.pl-chip.pl-free .pl-chip-name {
+    color: var(--pl-muted);
+    font-style: italic;
+}
+
+.pl-graph .pl-handle.pl-free-handle {
+    background: #6a707c;
+    border-radius: 50%;
+    border-style: dashed;
+    border-color: #c8ccd4;
+}
+
+.pl-ports-in .pl-chip {
+    padding-top: 9px;
+}
+
+.pl-ports-out .pl-chip {
+    padding-bottom: 9px;
+}
+
+.pl-chip.pl-dim {
+    opacity: 0.3;
+}
+
+.pl-chip-amount {
+    font-weight: 700;
+}
+
+.pl-chip-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: var(--pl-muted);
+}
+
+.pl-none { color: var(--pl-text); }
+.pl-partial { color: var(--pl-item); }
+.pl-full { color: var(--pl-green); }
+.pl-pending { color: var(--pl-select); }
+.pl-over { color: var(--pl-red); }
+
+.pl-graph .pl-handle {
+    width: 14px;
+    height: 14px;
+    border: 2px solid #15171b;
+    transition: transform 0.12s;
+}
+
+.pl-graph .pl-handle.pl-item {
+    background: var(--pl-item);
+    border-radius: 3px;
+}
+
+.pl-graph .pl-handle.pl-fluid {
+    background: var(--pl-fluid);
+    border-radius: 50%;
+}
+
+.pl-graph .pl-handle.pl-match {
+    background: var(--pl-green);
+    transform: translate(-50%, -50%) scale(1.5);
+    box-shadow: 0 0 10px var(--pl-green);
+}
+
+.pl-graph .react-flow__handle-bottom.pl-match {
+    transform: translate(-50%, 50%) scale(1.5);
+}
+
+/* ---------- Machine icon ---------- */
+
+.pl-icon {
+    flex-shrink: 0;
+    border-radius: 8px;
+    object-fit: contain;
+}
+
+.pl-icon-drawn {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: inset 0 -4px 0 rgba(0, 0, 0, 0.25), inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+}
+
+.pl-icon-badge {
+    position: absolute;
+    right: 2px;
+    bottom: 1px;
+    font-size: 10px;
+    font-weight: 800;
+    color: #fff;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+}
+
+/* ---------- Conveyor belts and pipes ---------- */
+
+.pl-line-base,
+.pl-line-top,
+.pl-graph .react-flow__edge-path.pl-line-flow {
+    fill: none;
+}
+
+.pl-line-base.pl-belt {
+    stroke: #101215;
+    stroke-width: 14;
+}
+
+.pl-line-top.pl-belt {
+    stroke: #43474f;
+    stroke-width: 9;
+}
+
+.pl-graph .react-flow__edge-path.pl-line-flow.pl-belt {
+    stroke: var(--pl-item);
+    stroke-width: 3;
+    stroke-dasharray: 3 9;
+    animation: pl-flow 0.6s linear infinite;
+}
+
+.pl-line-base.pl-pipe {
+    stroke: #0f2a40;
+    stroke-width: 14;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.pl-line-top.pl-pipe {
+    stroke: #2e74b0;
+    stroke-width: 9;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.pl-graph .react-flow__edge-path.pl-line-flow.pl-pipe {
+    stroke: #a9d8ff;
+    stroke-width: 2;
+    stroke-dasharray: 8 4;
+    animation: pl-flow 0.6s linear infinite;
+}
+
+.pl-line-base.pl-selected {
+    stroke: var(--pl-select);
+}
+
+.pl-line-top.pl-problem {
+    stroke: #7a2a2a;
+}
+
+.pl-graph .react-flow__edge-path.pl-line-flow.pl-problem {
+    stroke: var(--pl-red);
+}
+
+/* labels above the belts and machines */
+.pl-graph .react-flow__edgelabel-renderer {
+    z-index: 5;
+}
+
+@keyframes pl-flow {
+    to {
+        stroke-dashoffset: -12;
+    }
+}
+
+.pl-edge-label {
+    position: absolute;
+    pointer-events: none;
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--pl-text);
+    background: var(--pl-label-bg);
+    border: 1px solid var(--pl-border);
+    border-radius: 4px;
+    padding: 2px 6px;
+    white-space: nowrap;
+}
+
+.pl-edge-label.pl-problem {
+    border-color: var(--pl-red);
+    color: var(--pl-red);
+}
+
+.pl-edge-label.pl-selected {
+    border-color: var(--pl-select);
+}
+
+/* ---------- Start screen ---------- */
+
+.pl-start {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    max-width: 420px;
+    text-align: center;
+    color: var(--pl-muted);
+    font-size: 14px;
+    line-height: 1.5;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    align-items: center;
+    background: var(--pl-overlay);
+    padding: 28px 32px;
+    border: 1px solid var(--pl-border);
+    border-radius: 12px;
+}
+
+.pl-start-title {
+    color: var(--pl-text);
+    font-size: 22px;
+    font-weight: 800;
+}
+
+.pl-new-factory {
+    font: inherit;
+    font-weight: 700;
+    font-size: 14px;
+    color: #1a1d22;
+    background: var(--pl-item);
+    border: none;
+    border-radius: 8px;
+    padding: 10px 18px;
+    cursor: pointer;
+}
+
+.pl-new-factory:hover {
+    filter: brightness(1.1);
+}
+
+/* ---------- Palette (left drawer) ---------- */
+
+.pl-palette-hint {
+    color: var(--pl-muted);
+    font-size: 12px;
+    margin: 8px 0 4px;
+}
+
+.pl-palette-title {
+    font-weight: 700;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+    color: var(--pl-item);
+    margin: 14px 0 6px;
+}
+
+.pl-palette-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+}
+
+.pl-tile {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    padding: 8px 4px;
+    border-radius: 8px;
+    background: var(--pl-tile);
+    border: 1px solid var(--pl-tile-border);
+    color: var(--pl-text);
+    font-size: 11px;
+    text-align: center;
+    line-height: 1.2;
+    cursor: grab;
+    user-select: none;
+}
+
+.pl-tile:hover {
+    border-color: var(--pl-item);
+    background: var(--pl-tile-hover);
+}
+
+.pl-tile span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+}
+
+/* ---------- Belt / pipe overview on hover ---------- */
+
+.pl-transport-tip {
+    position: absolute;
+    pointer-events: none;
+    z-index: 20;
+    background: var(--pl-label-bg);
+    border: 1px solid var(--pl-factory-border);
+    border-radius: 8px;
+    padding: 8px 10px;
+    font-size: 12px;
+    color: var(--pl-text);
+    box-shadow: 0 6px 20px var(--pl-shadow);
+    white-space: nowrap;
+}
+
+.pl-tip-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 6px;
+}
+
+.pl-tip-head img {
+    border-radius: 3px;
+}
+
+.pl-tip-head b {
+    margin-left: 8px;
+    color: var(--pl-item);
+}
+
+.pl-transport-tip table {
+    border-collapse: collapse;
+    width: 100%;
+}
+
+.pl-transport-tip th {
+    text-align: left;
+    font-weight: 600;
+    color: var(--pl-muted);
+    padding: 1px 8px 3px 0;
+}
+
+.pl-transport-tip td {
+    padding: 1px 8px 1px 0;
+}
+
+.pl-transport-tip tr.pl-best td {
+    color: var(--pl-green);
+    font-weight: 700;
+}

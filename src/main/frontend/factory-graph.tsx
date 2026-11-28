@@ -1,0 +1,610 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
+import {
+    Background,
+    BackgroundVariant,
+    BaseEdge,
+    Controls,
+    EdgeLabelRenderer,
+    Handle,
+    Position,
+    ReactFlow,
+    ReactFlowProvider,
+    applyNodeChanges,
+    getSmoothStepPath,
+    useReactFlow,
+    type Connection,
+    type Edge,
+    type EdgeProps,
+    type Node,
+    type NodeChange,
+    type NodeProps,
+    type OnConnectStartParams,
+} from '@xyflow/react';
+import '@xyflow/react/dist/style.css';
+import './factory-graph.css';
+import { ReactAdapterElement, type RenderHooks } from 'Frontend/generated/flow/ReactAdapter.js';
+import { ImagesContext, MachineIcon } from './machine-icons';
+
+// ---------- Layout (same values as CalculatorView.java) ----------
+
+// one grid cell = one machine, machines snap cell by cell
+const CELL_WIDTH = 260;
+const CELL_HEIGHT = 240;
+const PADDING = 20;
+const HEADER = 60;
+const FOOTER = 60;
+const MIN_FACTORY_WIDTH = 2 * CELL_WIDTH + 2 * PADDING;
+const MIN_FACTORY_HEIGHT = CELL_HEIGHT + HEADER + FOOTER;
+
+// ---------- Model from the server (FactoryGraph.java) ----------
+
+type Port = { resource: string; name: string; fluid: boolean; icon: string; amount: string; connected: string; status: string };
+
+type FactoryData = {
+    index: number; name: string; x: number; y: number; width: number; height: number;
+    power: string; inputs: string; outputs: string; selected: boolean; empty: boolean;
+};
+
+type MachineData = {
+    factory: number; id: number; type: string; title: string; recipe: string; info: string; missing: boolean;
+    x: number; y: number; inputs: Port[]; outputs: Port[]; acceptsAnyItem: boolean;
+    openInputs: string[] | null; openOutputs: string[] | null; // machine without recipe: what still fits
+    selected: boolean; problem: boolean;
+};
+
+type TransportRow = { name: string; count: number; utilization: string; best: boolean };
+type ModelEdge = {
+    id: string; from: string; to: string; resource: string; name: string; icon: string; label: string; fluid: boolean;
+    transport: TransportRow[]; selected: boolean; problem: boolean;
+};
+type PaletteEntry = { type: string; name: string; category: string };
+type Model = { factories: Omit<FactoryData, 'empty'>[]; machines: MachineData[]; edges: ModelEdge[]; palette: PaletteEntry[]; images: string[]; fluids: string[]; version: number };
+
+type FactoryFlowNode = Node<FactoryData, 'factory'>;
+type MachineFlowNode = Node<MachineData, 'machine'>;
+type FlowNode = FactoryFlowNode | MachineFlowNode;
+type BeltData = { label: string; name: string; icon: string; fluid: boolean; problem: boolean; hovered: boolean;
+    transport: TransportRow[] };
+type BeltFlowEdge = Edge<BeltData, 'belt'>;
+
+type Position2 = { id: string; x: number; y: number };
+type Events = {
+    onMove: (detail: { nodes: Position2[] }) => void;
+    onConnect: (detail: { from: string; to: string; resource: string }) => void;
+    onSelect: (detail: { id: string }) => void;
+    onDelete: (detail: { ids: string[] }) => void;
+    onDrop: (detail: { type: string; factory: number; x: number; y: number }) => void;
+    onNewFactory: (detail: { x: number; y: number }) => void;
+};
+
+// Handle ids: "out:IRON_ORE", "in:IRON_ORE", "in:ANY" / "out:ANY" (free port of the AWESOME Sink / of a machine
+// without recipe)
+const OUT = 'out:';
+const IN = 'in:';
+const ANY = 'ANY';
+const DRAG_TYPE = 'application/x-pioneerlab-machine';
+
+// While the user drags a connection: which resources fit, from which side, items = at least one of them is an item
+type Dragging = { resources: Set<string>; items: boolean; from: 'source' | 'target'; nodeId: string } | null;
+const DraggingContext = createContext<Dragging>(null);
+
+function canMatch(dragging: Dragging, nodeId: string, side: 'source' | 'target'): dragging is NonNullable<Dragging> {
+    return dragging !== null && dragging.nodeId !== nodeId && dragging.from !== side;
+}
+
+// ---------- Factory box ----------
+
+function FactoryNode({ data }: NodeProps<FactoryFlowNode>) {
+    return (
+        <div className={`pl-factory ${data.selected ? 'pl-selected' : ''}`} style={{ width: data.width, height: data.height }}>
+            <div className="pl-factory-head">
+                <span className="pl-factory-name">{data.name?.trim() || 'Unnamed factory'}</span>
+                {data.power && <span className={`pl-factory-power ${data.power.startsWith('-') ? 'pl-negative' : ''}`}>{data.power}</span>}
+            </div>
+            {data.empty && <div className="pl-factory-empty">Drag machines from the left edge in here</div>}
+            <div className="pl-factory-foot">
+                {data.inputs && <div title={data.inputs}><b>Needs</b> {data.inputs}</div>}
+                {data.outputs && <div title={data.outputs}><b>Makes</b> {data.outputs}</div>}
+            </div>
+        </div>
+    );
+}
+
+// ---------- Machine box ----------
+
+function PortChip({ port, side, nodeId }: { port: Port; side: 'source' | 'target'; nodeId: string }) {
+    const dragging = useContext(DraggingContext);
+    const match = canMatch(dragging, nodeId, side) && dragging.resources.has(port.resource);
+    const dim = dragging !== null && !match && dragging.nodeId !== nodeId;
+    const unit = port.fluid ? ' m³/min' : '/min';
+    const title = port.status === 'pending'
+        ? `${port.name}: ${port.amount}${unit}`
+        : `${port.name}: ${port.connected} of ${port.amount}${unit} connected`;
+    return (
+        <div className={`pl-chip ${dim ? 'pl-dim' : ''}`} title={title}>
+            <Handle
+                type={side}
+                position={side === 'target' ? Position.Top : Position.Bottom}
+                id={(side === 'target' ? IN : OUT) + port.resource}
+                className={`pl-handle ${port.fluid ? 'pl-fluid' : 'pl-item'} ${match ? 'pl-match' : ''}`}
+            />
+            <img className="pl-chip-icon" src={port.icon} alt="" width={18} height={18} draggable={false} />
+            <span className={`pl-chip-amount pl-${port.status}`}>{port.amount}</span>
+            <span className="pl-chip-name">{port.name}</span>
+        </div>
+    );
+}
+
+// Free port: AWESOME Sink (every item) or machine without recipe (everything one of its recipes still fits)
+function FreeChip({ nodeId, side, accepted, label, title }: {
+    nodeId: string; side: 'source' | 'target'; accepted: string[] | 'items'; label: string; title: string;
+}) {
+    const dragging = useContext(DraggingContext);
+    const match = canMatch(dragging, nodeId, side)
+        && (accepted === 'items' ? dragging.items : [...dragging.resources].some((r) => accepted.includes(r)));
+    const dim = dragging !== null && !match && dragging.nodeId !== nodeId;
+    return (
+        <div className={`pl-chip pl-free ${dim ? 'pl-dim' : ''}`} title={title}>
+            <Handle type={side} position={side === 'target' ? Position.Top : Position.Bottom}
+                    id={(side === 'target' ? IN : OUT) + ANY}
+                    className={`pl-handle pl-free-handle ${match ? 'pl-match' : ''}`} />
+            <span className="pl-chip-name">{label}</span>
+        </div>
+    );
+}
+
+function MachineNode({ id, data }: NodeProps<MachineFlowNode>) {
+    const freeIn = data.openInputs && data.openInputs.length > 0;
+    const freeOut = data.openOutputs && data.openOutputs.length > 0;
+    const inCount = data.inputs.length + (data.acceptsAnyItem || freeIn ? 1 : 0);
+    const outCount = data.outputs.length + (freeOut ? 1 : 0);
+    return (
+        <div className="pl-cell" style={{ width: CELL_WIDTH, height: CELL_HEIGHT }}>
+            <div className={`pl-machine ${data.selected ? 'pl-selected' : ''} ${data.problem ? 'pl-problem' : ''}`}>
+                <div className={`pl-ports pl-ports-in ${inCount > 2 ? 'pl-compact' : ''}`}>
+                    {data.inputs.map((p) => <PortChip key={p.resource} port={p} side="target" nodeId={id} />)}
+                    {data.acceptsAnyItem && <FreeChip nodeId={id} side="target" accepted="items" label="Any item"
+                                                      title="Takes every item" />}
+                    {freeIn && <FreeChip nodeId={id} side="target" accepted={data.openInputs!} label="+ input"
+                                         title="Connect an input here, the recipe is chosen from what comes in" />}
+                </div>
+                <div className="pl-machine-body">
+                    <MachineIcon type={data.type} size={52} />
+                    <div className="pl-machine-text">
+                        <div className="pl-machine-title">{data.title}</div>
+                        {data.recipe && <div className={`pl-machine-recipe ${data.missing ? 'pl-missing' : ''}`}>{data.recipe}</div>}
+                        {data.info && <div className="pl-machine-info">{data.info}</div>}
+                    </div>
+                </div>
+                <div className={`pl-ports pl-ports-out ${outCount > 2 ? 'pl-compact' : ''}`}>
+                    {data.outputs.map((p) => <PortChip key={p.resource} port={p} side="source" nodeId={id} />)}
+                    {freeOut && <FreeChip nodeId={id} side="source" accepted={data.openOutputs!} label="+ output"
+                                          title="Connect an output here, the recipe is chosen from what goes out" />}
+                </div>
+            </div>
+        </div>
+    );
+}
+
+// ---------- Conveyor belt / pipe (90° corners) ----------
+
+function BeltEdge(props: EdgeProps<BeltFlowEdge>) {
+    const { id, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, data, selected } = props;
+    const [path] = getSmoothStepPath({
+        sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition,
+        borderRadius: data?.fluid ? 12 : 0,
+        offset: 20,
+    });
+    const kind = data?.fluid ? 'pl-pipe' : 'pl-belt';
+    const state = `${selected ? 'pl-selected' : ''} ${data?.problem ? 'pl-problem' : ''}`;
+    return (
+        <>
+            <path d={path} className={`pl-line-base ${kind} ${state}`} />
+            <path d={path} className={`pl-line-top ${kind} ${state}`} />
+            <BaseEdge id={id} path={path} className={`pl-line-flow ${kind} ${state}`} interactionWidth={24} />
+            <EdgeLabelRenderer>
+                {/* label next to the belt, not on top of it */}
+                <div className={`pl-edge-label ${state}`}
+                     style={{ transform: `translate(12px, -50%) translate(${targetX}px, ${targetY - 30}px)` }}>
+                    {data?.label}
+                </div>
+                {data?.hovered && (
+                    <div className="pl-transport-tip"
+                         style={{ transform: `translate(12px, -100%) translate(${targetX}px, ${targetY - 46}px)` }}>
+                        <div className="pl-tip-head">
+                            <img src={data.icon} alt="" width={20} height={20} />
+                            <span>{data.name}</span>
+                            <b>{data.label}</b>
+                        </div>
+                        <table>
+                            <thead>
+                                <tr><th>{data.fluid ? 'Pipe' : 'Belt'}</th><th>needed</th><th>load</th></tr>
+                            </thead>
+                            <tbody>
+                                {data.transport.map((t) => (
+                                    <tr key={t.name} className={t.best ? 'pl-best' : ''}>
+                                        <td>{t.name}</td><td>{t.count}×</td><td>{t.utilization}</td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
+                )}
+            </EdgeLabelRenderer>
+        </>
+    );
+}
+
+const nodeTypes = { factory: FactoryNode, machine: MachineNode };
+const edgeTypes = { belt: BeltEdge };
+
+// ---------- Model -> React Flow ----------
+
+function toNodes(model: Model): FlowNode[] {
+    const factories: FactoryFlowNode[] = model.factories.map((f) => ({
+        id: `f:${f.index}`,
+        type: 'factory',
+        position: { x: f.x, y: f.y },
+        data: { ...f, empty: !model.machines.some((m) => m.factory === f.index) },
+        selected: f.selected,
+        dragHandle: '.pl-factory-head',
+        zIndex: 0,
+        style: { pointerEvents: 'none' }, // only head / foot catch the mouse, the inside lets you pan the grid
+    }));
+    const machines: MachineFlowNode[] = model.machines.map((m) => ({
+        id: `m:${m.factory}:${m.id}`,
+        type: 'machine',
+        position: { x: m.x, y: m.y },
+        data: m,
+        selected: m.selected,
+        zIndex: 2,
+        style: { pointerEvents: 'none' }, // only the visible box catches the mouse, the gap around it belongs to the belts
+    }));
+    return [...factories, ...machines];
+}
+
+function toEdges(model: Model, hovered: string | null): BeltFlowEdge[] {
+    const sinks = new Set(model.machines.filter((m) => m.acceptsAnyItem).map((m) => `m:${m.factory}:${m.id}`));
+    return model.edges.map((e) => ({
+        id: e.id,
+        type: 'belt',
+        source: e.from,
+        target: e.to,
+        sourceHandle: OUT + e.resource,
+        targetHandle: sinks.has(e.to) ? IN + ANY : IN + e.resource,
+        selected: e.selected,
+        zIndex: e.id === hovered ? 3 : 1,
+        data: { label: e.label, name: e.name, icon: e.icon, fluid: e.fluid, problem: e.problem,
+            hovered: e.id === hovered, transport: e.transport },
+    }));
+}
+
+// The factory boxes are wrapped around their machines (live while dragging)
+function layoutFactories(nodes: FlowNode[]): FlowNode[] {
+    const machines = nodes.filter((n): n is MachineFlowNode => n.type === 'machine');
+    return nodes.map((n) => {
+        if (n.type !== 'factory') {
+            return n;
+        }
+        const inside = machines.filter((m) => m.data.factory === n.data.index);
+        if (inside.length === 0) {
+            return n;
+        }
+        const minX = Math.min(...inside.map((m) => m.position.x)) - PADDING;
+        const minY = Math.min(...inside.map((m) => m.position.y)) - HEADER;
+        const maxX = Math.max(...inside.map((m) => m.position.x + CELL_WIDTH)) + PADDING;
+        const maxY = Math.max(...inside.map((m) => m.position.y + CELL_HEIGHT)) + FOOTER;
+        const width = Math.max(MIN_FACTORY_WIDTH, maxX - minX);
+        const height = Math.max(MIN_FACTORY_HEIGHT, maxY - minY);
+        if (n.position.x === minX && n.position.y === minY && n.data.width === width && n.data.height === height) {
+            return n;
+        }
+        return { ...n, position: { x: minX, y: minY }, data: { ...n.data, width, height } };
+    });
+}
+
+// ---------- Machine palette (left edge) ----------
+
+function Palette({ palette, onNewFactory }: { palette: PaletteEntry[]; onNewFactory: () => void }) {
+    const [closed, setClosed] = useState(false);
+    const categories = useMemo(() => {
+        const map = new Map<string, PaletteEntry[]>();
+        palette.forEach((p) => map.set(p.category, [...(map.get(p.category) ?? []), p]));
+        return [...map.entries()];
+    }, [palette]);
+
+    const dragStart = (event: DragEvent<HTMLDivElement>, type: string) => {
+        event.dataTransfer.setData(DRAG_TYPE, type);
+        event.dataTransfer.effectAllowed = 'copy';
+        // close the drawer so the grid below is free for the drop (after the browser took the drag image)
+        setTimeout(() => setClosed(true), 0);
+    };
+
+    return (
+        <div className={`pl-drawer pl-drawer-left ${closed ? 'pl-force-closed' : ''}`}
+             onMouseLeave={() => setClosed(false)}>
+            <div className="pl-drawer-content">
+                <button className="pl-new-factory" onClick={onNewFactory}>+ New factory</button>
+                <div className="pl-palette-hint">Drag a machine into a factory</div>
+                {categories.map(([category, entries]) => (
+                    <div key={category}>
+                        <div className="pl-palette-title">{category}</div>
+                        <div className="pl-palette-grid">
+                            {entries.map((e) => (
+                                <div key={e.type} className="pl-tile" draggable
+                                     onDragStart={(ev) => dragStart(ev, e.type)}
+                                     onDragEnd={() => setClosed(false)}
+                                     title={e.name}>
+                                    <MachineIcon type={e.type} size={40} />
+                                    <span>{e.name}</span>
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+                ))}
+            </div>
+            <div className="pl-drawer-tab"><span>Build</span></div>
+        </div>
+    );
+}
+
+// ---------- Graph ----------
+
+// light / dark like the page (the top bar sets the class pl-light on <html>)
+function useColorMode(): 'light' | 'dark' {
+    const read = () => (document.documentElement.classList.contains('pl-light') ? 'light' : 'dark');
+    const [mode, setMode] = useState<'light' | 'dark'>(read);
+    useEffect(() => {
+        const observer = new MutationObserver(() => setMode(read()));
+        observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+        return () => observer.disconnect();
+    }, []);
+    return mode;
+}
+
+function Graph({ model, events }: { model: Model; events: Events }) {
+    const colorMode = useColorMode();
+    const flow = useReactFlow();
+    const wrapper = useRef<HTMLDivElement>(null);
+    const [nodes, setNodes] = useState<FlowNode[]>([]);
+    const nodesRef = useRef<FlowNode[]>([]);
+    const [dragging, setDragging] = useState<Dragging>(null);
+    nodesRef.current = nodes;
+
+    // The server model is the truth, local state only keeps positions while dragging
+    useEffect(() => setNodes(toNodes(model)), [model]);
+    const [hoveredEdge, setHoveredEdge] = useState<string | null>(null);
+    const edges = useMemo(() => toEdges(model, hoveredEdge), [model, hoveredEdge]);
+    const images = useMemo(() => new Set(model.images), [model.images]);
+
+    const fluids = useMemo(() => new Set(model.fluids), [model.fluids]);
+    const machinesById = useMemo(() => new Map(model.machines.map((m) => [`m:${m.factory}:${m.id}`, m])), [model]);
+
+    const onNodesChange = useCallback((changes: NodeChange<FlowNode>[]) => {
+        setNodes((current) => {
+            // removal and selection are decided by the server
+            // snap cell by cell: machines to a grid cell, factory boxes so that their inside starts on a cell
+            const allowed = changes.filter((c) => c.type !== 'remove' && c.type !== 'select').map((c) => {
+                if (c.type !== 'position' || !c.position) {
+                    return c;
+                }
+                const factory = c.id.startsWith('f:');
+                const dx = factory ? PADDING : 0;
+                const dy = factory ? HEADER : 0;
+                return {
+                    ...c,
+                    position: {
+                        x: Math.round((c.position.x + dx) / CELL_WIDTH) * CELL_WIDTH - dx,
+                        y: Math.round((c.position.y + dy) / CELL_HEIGHT) * CELL_HEIGHT - dy,
+                    },
+                };
+            });
+            let next = applyNodeChanges(allowed, current);
+            // dragging a factory box moves its machines along
+            for (const change of allowed) {
+                if (change.type !== 'position' || !change.position || !change.id.startsWith('f:')) {
+                    continue;
+                }
+                const before = current.find((n) => n.id === change.id);
+                if (!before || before.type !== 'factory') {
+                    continue;
+                }
+                const dx = change.position.x - before.position.x;
+                const dy = change.position.y - before.position.y;
+                const index = before.data.index;
+                next = next.map((n) => n.type === 'machine' && n.data.factory === index
+                    ? { ...n, position: { x: n.position.x + dx, y: n.position.y + dy } } : n);
+            }
+            return layoutFactories(next);
+        });
+    }, []);
+
+    const onNodeDragStop = useCallback((_: unknown, __: unknown, dragged: FlowNode[]) => {
+        const current = nodesRef.current;
+        const moved = new Map<string, Position2>();
+        for (const d of dragged) {
+            const node = current.find((n) => n.id === d.id) ?? d;
+            moved.set(node.id, { id: node.id, x: node.position.x, y: node.position.y });
+            if (node.type === 'factory') {
+                current.filter((n) => n.type === 'machine' && n.data.factory === node.data.index)
+                    .forEach((m) => moved.set(m.id, { id: m.id, x: m.position.x, y: m.position.y }));
+            }
+        }
+        events.onMove({ nodes: [...moved.values()] });
+    }, [events]);
+
+    // out:RES -> in:RES, or one side is a free port (sink / machine without recipe) that accepts the resource
+    const isValidConnection = useCallback((c: Connection | Edge) => {
+        const source = c.sourceHandle ?? '';
+        const target = c.targetHandle ?? '';
+        if (c.source === c.target || !source.startsWith(OUT) || !target.startsWith(IN)) {
+            return false;
+        }
+        if (c.source.split(':')[1] !== c.target.split(':')[1]) {
+            return false; // only inside one factory
+        }
+        const out = source.substring(OUT.length);
+        const wanted = target.substring(IN.length);
+        if (out !== ANY && wanted !== ANY) {
+            return out === wanted;
+        }
+        if (out !== ANY) {
+            const to = machinesById.get(c.target);
+            return to ? (to.acceptsAnyItem ? !fluids.has(out) : (to.openInputs ?? []).includes(out)) : false;
+        }
+        if (wanted !== ANY) {
+            return (machinesById.get(c.source)?.openOutputs ?? []).includes(wanted);
+        }
+        return false;
+    }, [machinesById, fluids]);
+
+    const handleConnect = useCallback((c: Connection) => {
+        const out = (c.sourceHandle ?? '').substring(OUT.length);
+        const wanted = (c.targetHandle ?? '').substring(IN.length);
+        const resource = out !== ANY ? out : wanted;
+        if (resource && resource !== ANY) {
+            events.onConnect({ from: c.source, to: c.target, resource });
+        }
+    }, [events]);
+
+    const handleConnectStart = useCallback((_: unknown, params: OnConnectStartParams) => {
+        const handle = params.handleId ?? '';
+        const resource = handle.startsWith(OUT) ? handle.substring(OUT.length) : handle.substring(IN.length);
+        if (!params.nodeId || !params.handleType) {
+            return;
+        }
+        let resources: string[] = [];
+        if (resource !== ANY) {
+            resources = [resource];
+        } else {
+            const machine = machinesById.get(params.nodeId);
+            resources = (params.handleType === 'source' ? machine?.openOutputs : machine?.openInputs) ?? [];
+        }
+        if (resources.length > 0) {
+            setDragging({ resources: new Set(resources), items: resources.some((r) => !fluids.has(r)),
+                from: params.handleType, nodeId: params.nodeId });
+        }
+    }, [machinesById, fluids]);
+
+    const handleKeyDown = useCallback((event: KeyboardEvent<HTMLDivElement>) => {
+        if (event.key !== 'Delete' && event.key !== 'Backspace') {
+            return;
+        }
+        const ids = [
+            ...model.factories.filter((f) => f.selected).map((f) => `f:${f.index}`),
+            ...model.machines.filter((m) => m.selected).map((m) => `m:${m.factory}:${m.id}`),
+            ...model.edges.filter((e) => e.selected).map((e) => e.id),
+        ];
+        if (ids.length > 0) {
+            event.preventDefault();
+            events.onDelete({ ids });
+        }
+    }, [model, events]);
+
+    // ---------- Drop from the palette ----------
+
+    const handleDragOver = useCallback((event: DragEvent<HTMLDivElement>) => {
+        if (event.dataTransfer.types.includes(DRAG_TYPE)) {
+            event.preventDefault();
+            event.dataTransfer.dropEffect = 'copy';
+        }
+    }, []);
+
+    const handleDrop = useCallback((event: DragEvent<HTMLDivElement>) => {
+        const type = event.dataTransfer.getData(DRAG_TYPE);
+        if (!type) {
+            return;
+        }
+        event.preventDefault();
+        const p = flow.screenToFlowPosition({ x: event.clientX, y: event.clientY });
+        const box = nodesRef.current.filter((n): n is FactoryFlowNode => n.type === 'factory')
+            .reverse()
+            .find((f) => p.x >= f.position.x && p.x <= f.position.x + f.data.width
+                && p.y >= f.position.y && p.y <= f.position.y + f.data.height);
+        events.onDrop({ type, factory: box ? box.data.index : -1, x: p.x, y: p.y });
+    }, [flow, events]);
+
+    const newFactory = useCallback(() => {
+        const rect = wrapper.current?.getBoundingClientRect();
+        const p = rect
+            ? flow.screenToFlowPosition({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 })
+            : { x: 0, y: 0 };
+        events.onNewFactory(p);
+    }, [flow, events]);
+
+    return (
+        <ImagesContext.Provider value={images}>
+        <DraggingContext.Provider value={dragging}>
+            <div className="pl-graph" ref={wrapper} tabIndex={0} onKeyDown={handleKeyDown}
+                 onMouseDown={(e) => (e.currentTarget as HTMLDivElement).focus()}
+                 onDragOver={handleDragOver} onDrop={handleDrop}>
+                <ReactFlow
+                    nodes={nodes}
+                    edges={edges}
+                    nodeTypes={nodeTypes}
+                    edgeTypes={edgeTypes}
+                    colorMode={colorMode}
+                    defaultViewport={{ x: 300, y: 120, zoom: 1 }}
+                    minZoom={0.2}
+                    maxZoom={2}
+                    deleteKeyCode={null}
+                    elevateNodesOnSelect={false}
+                    elevateEdgesOnSelect={false}
+                    onNodesChange={onNodesChange}
+                    onNodeDragStop={onNodeDragStop}
+                    onNodeClick={(_, n) => events.onSelect({ id: n.id })}
+                    onEdgeClick={(_, e) => events.onSelect({ id: e.id })}
+                    onPaneClick={() => events.onSelect({ id: '' })}
+                    onEdgeMouseEnter={(_, e) => setHoveredEdge(e.id)}
+                    onEdgeMouseLeave={() => setHoveredEdge(null)}
+                    isValidConnection={isValidConnection}
+                    onConnect={handleConnect}
+                    onConnectStart={handleConnectStart}
+                    onConnectEnd={() => setDragging(null)}
+                    connectionRadius={30}
+                    proOptions={{ hideAttribution: true }}
+                >
+                    <Background variant={BackgroundVariant.Lines} gap={[CELL_WIDTH, CELL_HEIGHT]} />
+                    <Controls showInteractive={false} position="bottom-left" />
+                </ReactFlow>
+                {model.factories.length === 0 && (
+                    <div className="pl-start">
+                        <div className="pl-start-title">Start with a factory</div>
+                        <div>A factory is a box you give a name. Then drag machines from the left edge into it
+                            and connect them from top (miners) to bottom (products).</div>
+                        <button className="pl-new-factory" onClick={newFactory}>+ New factory</button>
+                    </div>
+                )}
+            </div>
+            <Palette palette={model.palette} onNewFactory={newFactory} />
+        </DraggingContext.Provider>
+        </ImagesContext.Provider>
+    );
+}
+
+// ---------- Web component ----------
+
+class FactoryGraphElement extends ReactAdapterElement {
+    protected override render(hooks: RenderHooks) {
+        const [model] = hooks.useState<Model>('model');
+        const events: Events = {
+            onMove: hooks.useCustomEvent('graph-move'),
+            onConnect: hooks.useCustomEvent('graph-connect'),
+            onSelect: hooks.useCustomEvent('graph-select'),
+            onDelete: hooks.useCustomEvent('graph-delete'),
+            onDrop: hooks.useCustomEvent('graph-drop'),
+            onNewFactory: hooks.useCustomEvent('graph-new-factory'),
+        };
+        const stable = useMemo(() => events, Object.values(events)); // eslint-disable-line react-hooks/exhaustive-deps
+        if (!model) {
+            return null;
+        }
+        return (
+            <ReactFlowProvider>
+                <Graph model={model} events={stable} />
+            </ReactFlowProvider>
+        );
+    }
+}
+
+customElements.define('factory-graph', FactoryGraphElement);

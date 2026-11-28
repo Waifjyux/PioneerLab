@@ -36,3 +36,8 @@ build/
 ### Claude ###
 CLAUDE.md
 .claude/
+
+### Vaadin (generated) ###
+src/main/frontend/generated/
+src/main/bundles/
+vite.generated.ts

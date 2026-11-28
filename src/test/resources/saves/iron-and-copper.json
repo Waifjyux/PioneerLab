@@ -1,0 +1,242 @@
+{
+  "name": "Iron and Copper",
+  "settings": {
+    "recipeCostMultiplier": 1.0,
+    "powerConsumptionMultiplier": 1.0,
+    "spaceElevatorCostMultiplier": 1.0
+  },
+  "factories": [
+    {
+      "name": "Iron Works",
+      "gridX": 0,
+      "gridY": 0,
+      "x": -20,
+      "y": -60,
+      "machines": [
+        {
+          "id": 1,
+          "machine": "MINER_MK2",
+          "recipe": null,
+          "extractedResource": "IRON_ORE",
+          "nodeQuality": "NORMAL",
+          "clockSpeed": 1,
+          "somersloops": 0,
+          "quantity": 1,
+          "x": 260,
+          "y": 0
+        },
+        {
+          "id": 2,
+          "machine": "SMELTER",
+          "recipe": "IRON_INGOT",
+          "extractedResource": null,
+          "nodeQuality": null,
+          "clockSpeed": 1,
+          "somersloops": 0,
+          "quantity": 4,
+          "x": 260,
+          "y": 240
+        },
+        {
+          "id": 3,
+          "machine": "CONSTRUCTOR",
+          "recipe": "IRON_PLATE",
+          "extractedResource": null,
+          "nodeQuality": null,
+          "clockSpeed": 1,
+          "somersloops": 0,
+          "quantity": 2,
+          "x": 0,
+          "y": 480
+        },
+        {
+          "id": 4,
+          "machine": "CONSTRUCTOR",
+          "recipe": "IRON_ROD",
+          "extractedResource": null,
+          "nodeQuality": null,
+          "clockSpeed": 1,
+          "somersloops": 0,
+          "quantity": 4,
+          "x": 520,
+          "y": 480
+        },
+        {
+          "id": 5,
+          "machine": "CONSTRUCTOR",
+          "recipe": "SCREWS",
+          "extractedResource": null,
+          "nodeQuality": null,
+          "clockSpeed": 1,
+          "somersloops": 0,
+          "quantity": 2,
+          "x": 520,
+          "y": 720
+        },
+        {
+          "id": 6,
+          "machine": "ASSEMBLER",
+          "recipe": "REINFORCED_IRON_PLATE",
+          "extractedResource": null,
+          "nodeQuality": null,
+          "clockSpeed": 1,
+          "somersloops": 0,
+          "quantity": 1,
+          "x": 260,
+          "y": 960
+        }
+      ],
+      "connections": [
+        {
+          "fromMachineId": 1,
+          "toMachineId": 2,
+          "resource": "IRON_ORE",
+          "amountPerMinute": 120
+        },
+        {
+          "fromMachineId": 2,
+          "toMachineId": 3,
+          "resource": "IRON_INGOT",
+          "amountPerMinute": 60
+        },
+        {
+          "fromMachineId": 2,
+          "toMachineId": 4,
+          "resource": "IRON_INGOT",
+          "amountPerMinute": 60
+        },
+        {
+          "fromMachineId": 4,
+          "toMachineId": 5,
+          "resource": "IRON_ROD",
+          "amountPerMinute": 20
+        },
+        {
+          "fromMachineId": 3,
+          "toMachineId": 6,
+          "resource": "IRON_PLATE",
+          "amountPerMinute": 30
+        },
+        {
+          "fromMachineId": 5,
+          "toMachineId": 6,
+          "resource": "SCREW",
+          "amountPerMinute": 60
+        }
+      ]
+    },
+    {
+      "name": "Copper Mill",
+      "gridX": 1,
+      "gridY": 0,
+      "x": 1020,
+      "y": -60,
+      "machines": [
+        {
+          "id": 1,
+          "machine": "MINER_MK1",
+          "recipe": null,
+          "extractedResource": "COPPER_ORE",
+          "nodeQuality": "NORMAL",
+          "clockSpeed": 1,
+          "somersloops": 0,
+          "quantity": 1,
+          "x": 1040,
+          "y": 0
+        },
+        {
+          "id": 2,
+          "machine": "MINER_MK1",
+          "recipe": null,
+          "extractedResource": "COPPER_ORE",
+          "nodeQuality": "PURE",
+          "clockSpeed": 1,
+          "somersloops": 0,
+          "quantity": 1,
+          "x": 1300,
+          "y": 0
+        },
+        {
+          "id": 3,
+          "machine": "SMELTER",
+          "recipe": "COPPER_INGOT",
+          "extractedResource": null,
+          "nodeQuality": null,
+          "clockSpeed": 1,
+          "somersloops": 0,
+          "quantity": 6,
+          "x": 1040,
+          "y": 240
+        },
+        {
+          "id": 4,
+          "machine": "CONSTRUCTOR",
+          "recipe": "WIRE",
+          "extractedResource": null,
+          "nodeQuality": null,
+          "clockSpeed": 1,
+          "somersloops": 0,
+          "quantity": 4,
+          "x": 1040,
+          "y": 480
+        },
+        {
+          "id": 5,
+          "machine": "CONSTRUCTOR",
+          "recipe": "COPPER_SHEET",
+          "extractedResource": null,
+          "nodeQuality": null,
+          "clockSpeed": 1,
+          "somersloops": 0,
+          "quantity": 3,
+          "x": 1300,
+          "y": 480
+        },
+        {
+          "id": 6,
+          "machine": "CONSTRUCTOR",
+          "recipe": "CABLE",
+          "extractedResource": null,
+          "nodeQuality": null,
+          "clockSpeed": 1,
+          "somersloops": 0,
+          "quantity": 2,
+          "x": 1040,
+          "y": 720
+        }
+      ],
+      "connections": [
+        {
+          "fromMachineId": 1,
+          "toMachineId": 3,
+          "resource": "COPPER_ORE",
+          "amountPerMinute": 60
+        },
+        {
+          "fromMachineId": 2,
+          "toMachineId": 3,
+          "resource": "COPPER_ORE",
+          "amountPerMinute": 120
+        },
+        {
+          "fromMachineId": 3,
+          "toMachineId": 4,
+          "resource": "COPPER_INGOT",
+          "amountPerMinute": 60
+        },
+        {
+          "fromMachineId": 3,
+          "toMachineId": 5,
+          "resource": "COPPER_INGOT",
+          "amountPerMinute": 60
+        },
+        {
+          "fromMachineId": 4,
+          "toMachineId": 6,
+          "resource": "WIRE",
+          "amountPerMinute": 120
+        }
+      ]
+    }
+  ]
+}

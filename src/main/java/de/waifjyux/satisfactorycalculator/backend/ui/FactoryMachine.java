@@ -36,6 +36,8 @@ public class FactoryMachine {
     private float clockSpeed = 1f;             // 1 = 100%, max 2.5 = 250%
     private int somersloops;
     private int quantity = 1;
+    private double x;                          // position on the ui canvas (top left corner)
+    private double y;
 
     public FactoryMachine(int id, Machines machine) {
         this.id = id;
@@ -50,7 +52,9 @@ public class FactoryMachine {
                    @JsonProperty("nodeQuality") ResourceQuality nodeQuality,
                    @JsonProperty("clockSpeed") float clockSpeed,
                    @JsonProperty("somersloops") int somersloops,
-                   @JsonProperty("quantity") int quantity) {
+                   @JsonProperty("quantity") int quantity,
+                   @JsonProperty("x") Double x,
+                   @JsonProperty("y") Double y) {
         this(id, machine);
         if (recipe != null) {
             setRecipe(machine.getRecipe(recipe));
@@ -60,6 +64,7 @@ public class FactoryMachine {
         setClockSpeed(clockSpeed);
         setSomersloops(somersloops);
         setQuantity(quantity);
+        setPosition(x == null ? 0 : x, y == null ? 0 : y);
     }
 
     // ---------- Settings ----------
@@ -104,7 +109,44 @@ public class FactoryMachine {
         this.quantity = quantity;
     }
 
+    public void setPosition(double x, double y) {
+        this.x = x;
+        this.y = y;
+    }
+
     // ---------- Calculations ----------
+
+    // true if the machine accepts every item (AWESOME Sink) instead of fixed recipe inputs
+    @JsonIgnore
+    public boolean isAcceptingAnyItem() {
+        return machine == Machines.AWESOME_SINK;
+    }
+
+    // true if the machine still needs a recipe / fuel / extracted resource before it does anything ("open" machine).
+    // Open machines can already be connected, the connections narrow down which recipes are possible.
+    @JsonIgnore
+    public boolean isOpen() {
+        if (machine == Machines.ALIEN_POWER_AUGMENTER) {
+            return false; // works without fuel
+        }
+        if (machine.hasRecipes()) {
+            return recipe == null;
+        }
+        return machine.is(MachineResourceExtraction.class) && extractedResource == null;
+    }
+
+    // true if the machine (with its current settings) produces the given resource
+    public boolean produces(Resource resource) {
+        return getOutputsPerMinute(new GameSettings()).containsKey(resource);
+    }
+
+    // true if the machine (with its current settings) can take the given resource as input
+    public boolean consumes(Resource resource) {
+        if (isAcceptingAnyItem()) {
+            return !resource.isFluid();
+        }
+        return getInputsPerMinute(new GameSettings()).containsKey(resource);
+    }
 
     // Output multiplier of the somersloops (1 = none, 2 = all slots filled)
     @JsonIgnore

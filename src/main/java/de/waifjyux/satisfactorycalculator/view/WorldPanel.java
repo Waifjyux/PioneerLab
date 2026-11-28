@@ -1,0 +1,309 @@
+package de.waifjyux.satisfactorycalculator.view;
+
+import com.vaadin.flow.component.button.Button;
+import com.vaadin.flow.component.button.ButtonVariant;
+import com.vaadin.flow.component.dialog.Dialog;
+import com.vaadin.flow.component.grid.Grid;
+import com.vaadin.flow.component.grid.GridVariant;
+import com.vaadin.flow.component.icon.Icon;
+import com.vaadin.flow.component.html.Div;
+import com.vaadin.flow.component.html.Span;
+import com.vaadin.flow.component.icon.VaadinIcon;
+import com.vaadin.flow.component.select.Select;
+import com.vaadin.flow.component.textfield.TextArea;
+import com.vaadin.flow.component.textfield.TextField;
+import com.vaadin.flow.data.value.ValueChangeMode;
+import de.waifjyux.satisfactorycalculator.backend.machine.Machines;
+import de.waifjyux.satisfactorycalculator.backend.recipe.MachineRecipe;
+import de.waifjyux.satisfactorycalculator.backend.ui.FactorySave;
+import de.waifjyux.satisfactorycalculator.backend.ui.GameSettings;
+import de.waifjyux.satisfactorycalculator.backend.ui.GameSettings.AltRecipes;
+
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.BiConsumer;
+import java.util.function.Function;
+
+/**
+ * World panel on the right edge of the screen, slides in on hover: save name, world multipliers, alternate recipes
+ * (off / picked ones / all), save / load as json text (copy / paste).
+ */
+class WorldPanel extends Div {
+
+    // Satisfactory 1.2 Advanced Game Settings values
+    private static final List<Float> RECIPE_COST = List.of(0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f);
+    private static final List<Float> POWER_CONSUMPTION = List.of(0.25f, 0.5f, 0.75f, 1f, 2f, 5f);
+
+    // must be initialized before the selects below
+    private final Map<Select<Float>, Function<GameSettings, Float>> getters = new LinkedHashMap<>();
+    private final CalculatorState state;
+    private final TextField saveName = new TextField("World name");
+    private final Select<Float> recipeCost = multiplierSelect("Recipe cost", RECIPE_COST,
+            GameSettings::getRecipeCostMultiplier, GameSettings::setRecipeCostMultiplier);
+    private final Select<Float> powerConsumption = multiplierSelect("Power consumption", POWER_CONSUMPTION,
+            GameSettings::getPowerConsumptionMultiplier, GameSettings::setPowerConsumptionMultiplier);
+    private final Select<AltRecipes> altRecipes = new Select<>();
+    private final Button pickAlternates = new Button(VaadinIcon.LIST_SELECT.create(), e -> alternatesDialog());
+    private boolean updating;
+
+    // every alternate recipe of every machine, sorted by name
+    private static final List<AltEntry> ALTERNATES = java.util.Arrays.stream(Machines.values())
+            .flatMap(m -> m.getRecipes().stream().filter(r -> r.getRecipe().isAltRecipe()).map(r -> new AltEntry(m, r)))
+            .sorted(Comparator.comparing(a -> a.recipe().getRecipe().name()))
+            .toList();
+
+    record AltEntry(Machines machine, MachineRecipe recipe) {
+        String key() {
+            return GameSettings.key(recipe);
+        }
+    }
+
+    WorldPanel(CalculatorState state) {
+        this.state = state;
+        addClassName("pl-drawer");
+        addClassName("pl-drawer-right");
+
+        Div tab = new Div(VaadinIcon.GLOBE.create(), new Span("World"));
+        tab.addClassName("pl-drawer-tab");
+
+        saveName.setValueChangeMode(ValueChangeMode.LAZY);
+        saveName.setWidthFull();
+        saveName.addValueChangeListener(e -> {
+            if (!updating) {
+                state.getSave().setName(e.getValue());
+                state.dataChanged();
+            }
+        });
+
+        altRecipes.setLabel("Alternate recipes");
+        altRecipes.setItems(AltRecipes.values());
+        altRecipes.setItemLabelGenerator(mode -> switch (mode) {
+            case NONE -> "Off";
+            case SELECTED -> "Only picked ones";
+            case ALL -> "All";
+        });
+        altRecipes.setWidthFull();
+        altRecipes.addValueChangeListener(e -> {
+            if (!updating && e.getValue() != null) {
+                state.getSettings().setAltRecipes(e.getValue());
+                state.dataChanged();
+                if (e.getValue() == AltRecipes.SELECTED && state.getSettings().getSelectedAltRecipes().isEmpty()) {
+                    alternatesDialog();
+                }
+            }
+            updatePickButton();
+        });
+        pickAlternates.setWidthFull();
+
+        Div content = new Div(saveName, recipeCost, powerConsumption, altRecipes, pickAlternates, buttons());
+        content.addClassName("pl-drawer-content");
+        add(tab, content);
+
+        state.addListener(change -> {
+            if (change == CalculatorState.Change.SAVE) {
+                load();
+            }
+        });
+        load();
+    }
+
+    // For now (dev) a save is a json string to copy / paste, files come later
+    private Div buttons() {
+        Button save = new Button("Save (copy text)", VaadinIcon.COPY.create(), e -> saveDialog());
+        save.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
+        save.setWidthFull();
+
+        Button load = new Button("Load (paste text)", VaadinIcon.PASTE.create(), e -> loadDialog());
+        load.setWidthFull();
+
+        Button newSave = new Button("New world", VaadinIcon.FILE_ADD.create(), e -> ConfirmDialogs.confirm(
+                "Start a new world?", "Everything that is not saved (copied) is lost.", "New world",
+                () -> state.setSave(new FactorySave("My save"))));
+        newSave.addThemeVariants(ButtonVariant.LUMO_TERTIARY);
+        newSave.setWidthFull();
+
+        Div buttons = new Div(save, load, newSave);
+        buttons.addClassName("pl-drawer-buttons");
+        return buttons;
+    }
+
+    private void saveDialog() {
+        String json = state.getSave().toJson();
+        TextArea text = new TextArea();
+        text.setValue(json);
+        text.setReadOnly(true);
+        text.setWidth("640px");
+        text.setHeight("360px");
+        text.addClassName("pl-json");
+
+        Dialog dialog = new Dialog();
+        dialog.setHeaderTitle("Save");
+        dialog.add(text);
+        Button copy = new Button("Copy to clipboard", VaadinIcon.COPY.create(), e -> {
+            text.getElement().executeJs("return navigator.clipboard.writeText($0)", json)
+                    .then(ok -> Notifications.success("Copied"), error -> Notifications.error("Copy failed, select the text and press Ctrl+C"));
+        });
+        copy.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
+        dialog.getFooter().add(new Button("Close", e -> dialog.close()), copy);
+        dialog.open();
+        text.getElement().executeJs("setTimeout(() => this.inputElement.select(), 100)");
+    }
+
+    private void loadDialog() {
+        TextArea text = new TextArea();
+        text.setPlaceholder("Paste a save here");
+        text.setWidth("640px");
+        text.setHeight("360px");
+        text.addClassName("pl-json");
+
+        Dialog dialog = new Dialog();
+        dialog.setHeaderTitle("Load");
+        dialog.add(text);
+        Button load = new Button("Load", VaadinIcon.UPLOAD.create(), e -> {
+            if (loadJson(text.getValue())) {
+                dialog.close();
+            }
+        });
+        load.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
+        dialog.getFooter().add(new Button("Cancel", e -> dialog.close()), load);
+        dialog.open();
+        text.focus();
+    }
+
+    private boolean loadJson(String json) {
+        if (json == null || json.isBlank()) {
+            Notifications.error("Paste a save first");
+            return false;
+        }
+        try {
+            state.setSave(FactorySave.fromJson(json.trim()));
+            Notifications.success("\"" + state.getSave().getName() + "\" loaded");
+            return true;
+        } catch (RuntimeException ex) {
+            Notifications.error("This is not a valid PioneerLab save");
+            return false;
+        }
+    }
+
+    private Select<Float> multiplierSelect(String label, List<Float> values,
+                                           Function<GameSettings, Float> getter, BiConsumer<GameSettings, Float> setter) {
+        Select<Float> select = new Select<>();
+        select.setLabel(label);
+        select.setItems(values);
+        select.setItemLabelGenerator(v -> "× " + Format.number(v));
+        select.setWidthFull();
+        select.addValueChangeListener(e -> {
+            if (!updating && e.getValue() != null) {
+                setter.accept(state.getSettings(), e.getValue());
+                state.dataChanged();
+            }
+        });
+        getters.put(select, getter);
+        return select;
+    }
+
+    private void load() {
+        updating = true;
+        saveName.setValue(state.getSave().getName() == null ? "" : state.getSave().getName());
+        getters.forEach((select, getter) -> select.setValue(getter.apply(state.getSettings())));
+        altRecipes.setValue(state.getSettings().getAltRecipes());
+        updating = false;
+        updatePickButton();
+    }
+
+    private void updatePickButton() {
+        pickAlternates.setVisible(state.getSettings().getAltRecipes() == AltRecipes.SELECTED);
+        pickAlternates.setText("Pick alternates (" + state.getSettings().getSelectedAltRecipes().size() + " of "
+                + ALTERNATES.size() + ")");
+    }
+
+    // list of all alternate recipes with check boxes + search, like the hard drive unlocks in the game
+    private void alternatesDialog() {
+        Set<String> picked = new HashSet<>(state.getSettings().getSelectedAltRecipes());
+
+        Grid<AltEntry> grid = new Grid<>();
+        grid.setSelectionMode(Grid.SelectionMode.MULTI);
+        grid.addThemeVariants(GridVariant.LUMO_COMPACT, GridVariant.LUMO_ROW_STRIPES);
+        grid.addComponentColumn(entry -> SelectionBar.recipeItem(entry.recipe())).setHeader("Recipe").setFlexGrow(3);
+        grid.addColumn(entry -> entry.machine().getMachine().getName()).setHeader("Machine").setAutoWidth(true).setFlexGrow(0);
+        grid.setItems(ALTERNATES);
+        ALTERNATES.stream().filter(a -> picked.contains(a.key())).forEach(grid::select);
+        grid.setWidth("720px");
+        grid.setHeight("480px");
+
+        TextField search = new TextField();
+        search.setPlaceholder("Search recipe, part or machine");
+        search.setPrefixComponent(VaadinIcon.SEARCH.create());
+        search.setClearButtonVisible(true);
+        search.setWidthFull();
+        search.setValueChangeMode(ValueChangeMode.EAGER);
+
+        Span count = new Span();
+        Runnable updateCount = () -> count.setText(picked.size() + " of " + ALTERNATES.size() + " picked");
+        updateCount.run();
+
+        // the grid only knows the visible rows, the picked keys are kept in the set
+        boolean[] filtering = {false};
+        grid.addSelectionListener(e -> {
+            if (filtering[0]) {
+                return;
+            }
+            grid.getListDataView().getItems().forEach(a -> {
+                if (e.getAllSelectedItems().contains(a)) {
+                    picked.add(a.key());
+                } else {
+                    picked.remove(a.key());
+                }
+            });
+            updateCount.run();
+        });
+        search.addValueChangeListener(e -> {
+            String text = e.getValue().trim().toLowerCase(java.util.Locale.ROOT);
+            filtering[0] = true;
+            grid.setItems(ALTERNATES.stream().filter(a -> text.isEmpty() || matches(a, text)).toList());
+            grid.getListDataView().getItems().filter(a -> picked.contains(a.key())).forEach(grid::select);
+            filtering[0] = false;
+        });
+
+        Dialog dialog = new Dialog();
+        dialog.setHeaderTitle("Alternate recipes");
+        dialog.add(new Div(search, grid));
+        Button done = new Button("Done", ev -> {
+            state.getSettings().setSelectedAltRecipes(new java.util.TreeSet<>(picked));
+            state.dataChanged();
+            updatePickButton();
+            dialog.close();
+        });
+        done.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
+        Button all = new Button("All", ev -> {
+            ALTERNATES.forEach(a -> picked.add(a.key()));
+            grid.asMultiSelect().select(grid.getListDataView().getItems().toList());
+            updateCount.run();
+        });
+        Button none = new Button("None", ev -> {
+            picked.clear();
+            grid.deselectAll();
+            updateCount.run();
+        });
+        all.addThemeVariants(ButtonVariant.LUMO_TERTIARY);
+        none.addThemeVariants(ButtonVariant.LUMO_TERTIARY);
+        count.addClassName("pl-dialog-count");
+        dialog.getFooter().add(count, all, none, new Button("Cancel", ev -> dialog.close()), done);
+        dialog.open();
+        search.focus();
+    }
+
+    private static boolean matches(AltEntry entry, String text) {
+        if (entry.recipe().getRecipe().name().toLowerCase(java.util.Locale.ROOT).contains(text)
+                || entry.machine().getMachine().getName().toLowerCase(java.util.Locale.ROOT).contains(text)) {
+            return true;
+        }
+        return java.util.stream.Stream.concat(entry.recipe().getRecipe().inputs().stream(), entry.recipe().getRecipe().outputs().stream())
+                .anyMatch(t -> t.resource().getDisplayName().toLowerCase(java.util.Locale.ROOT).contains(text));
+    }
+
+}

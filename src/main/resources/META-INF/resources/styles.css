@@ -1,0 +1,448 @@
+html, body {
+    height: 100%;
+    margin: 0;
+    overflow: hidden;
+}
+
+/* ---------- Colors: dark (default) and light theme (html.pl-light, switched in the top bar) ---------- */
+
+html {
+    --pl-item: #f2a33a;
+    --pl-fluid: #4aa8ff;
+    --pl-green: #4cc38a;
+    --pl-red: #ff5c5c;
+    --pl-select: #ffd166;
+    --pl-bg: #1a1d22;
+    --pl-grid: #2c313a;
+    --pl-text: #e8e8ea;
+    --pl-muted: #9a9ca5;
+    --pl-panel: rgba(30, 33, 39, 0.97);
+    --pl-panel-border: #3d424d;
+    --pl-machine-bg: #262a32;
+    --pl-border: #3d424d;
+    --pl-factory-border: #4a505c;
+    --pl-factory-head: rgba(45, 49, 58, 0.9);
+    --pl-label-bg: #15171b;
+    --pl-overlay: rgba(26, 29, 34, 0.92);
+    --pl-tile: #23262d;
+    --pl-tile-border: #343944;
+    --pl-tile-hover: #2a2e36;
+    --pl-shadow: rgba(0, 0, 0, 0.45);
+}
+
+html.pl-light {
+    --pl-item: #d9831a;
+    --pl-green: #1f9a62;
+    --pl-red: #d93b3b;
+    --pl-select: #e0a100;
+    --pl-bg: #eef0f3;
+    --pl-grid: #d7dbe1;
+    --pl-text: #1f2329;
+    --pl-muted: #5f6672;
+    --pl-panel: rgba(255, 255, 255, 0.97);
+    --pl-panel-border: #cfd4dc;
+    --pl-machine-bg: #ffffff;
+    --pl-border: #c4cad3;
+    --pl-factory-border: #a3aab6;
+    --pl-factory-head: rgba(222, 226, 232, 0.95);
+    --pl-label-bg: #ffffff;
+    --pl-overlay: rgba(255, 255, 255, 0.94);
+    --pl-tile: #f6f7f9;
+    --pl-tile-border: #d5dae1;
+    --pl-tile-hover: #eceff3;
+    --pl-shadow: rgba(20, 30, 50, 0.14);
+}
+
+.pl-app {
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    background: var(--pl-bg);
+}
+
+/* everything below the top bar: graph, drawers, selection bar */
+.pl-stage {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+}
+
+/* ---------- Drawers on the left / right edge, slide in on hover ---------- */
+
+/* Only the tab and the (slid in) content catch the mouse, so the drawer opens when the mouse comes near the tab,
+   not anywhere on the edge of the screen */
+.pl-drawer {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    z-index: 10;
+    display: flex;
+    pointer-events: none;
+    transition: transform 0.18s ease;
+    color: var(--lumo-body-text-color, #e8e8ea);
+    font-family: var(--lumo-font-family, sans-serif);
+}
+
+.pl-drawer-content {
+    width: 300px;
+    box-sizing: border-box;
+    padding: 16px;
+    overflow-y: auto;
+    background: var(--pl-panel);
+    box-shadow: 0 0 24px var(--pl-shadow);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.pl-drawer-content,
+.pl-drawer-tab {
+    pointer-events: auto;
+}
+
+.pl-drawer-tab {
+    align-self: center;
+    position: relative;
+    margin: 0 -1px;
+    writing-mode: vertical-rl;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 14px 6px;
+    background: var(--pl-panel);
+    border: 1px solid var(--pl-panel-border);
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    color: var(--pl-item, #f2a33a);
+    cursor: default;
+}
+
+/* a bit of invisible room around the tab that also opens the drawer */
+.pl-drawer-tab::after {
+    content: '';
+    position: absolute;
+    inset: -24px -16px;
+}
+
+.pl-drawer-tab vaadin-icon {
+    width: 14px;
+    height: 14px;
+}
+
+.pl-drawer-left {
+    left: 0;
+    transform: translateX(-300px);
+}
+
+/* rotated so the text reads bottom to top: the element's right side is the visual left side */
+.pl-drawer-left .pl-drawer-tab {
+    transform: rotate(180deg);
+    border-right: none;
+    border-radius: 8px 0 0 8px;
+}
+
+.pl-drawer-right {
+    right: 0;
+    flex-direction: row;
+    transform: translateX(300px);
+}
+
+.pl-drawer-right .pl-drawer-tab {
+    border-right: none;
+    border-radius: 8px 0 0 8px;
+}
+
+/* open while hovered, while a field inside has the focus or a dropdown of it is open */
+.pl-drawer:hover,
+.pl-drawer:focus-within,
+.pl-drawer:has([opened]) {
+    transform: translateX(0);
+}
+
+.pl-drawer.pl-force-closed {
+    transform: translateX(-300px);
+}
+
+.pl-drawer-buttons {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 16px;
+}
+
+.pl-drawer-buttons vaadin-button {
+    margin: 0;
+}
+
+.pl-json textarea {
+    font-family: var(--lumo-font-family-monospace, monospace);
+    font-size: 12px;
+}
+
+.pl-dialog-count {
+    margin-right: auto;
+    color: var(--lumo-secondary-text-color);
+    font-size: var(--lumo-font-size-s);
+}
+
+/* ---------- Top bar ---------- */
+
+.pl-topbar {
+    flex: 0 0 auto;
+    height: 48px;
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 0 12px 0 14px;
+    background: var(--pl-panel);
+    border-bottom: 1px solid var(--pl-panel-border);
+    box-shadow: 0 2px 12px var(--pl-shadow);
+    z-index: 12;
+    color: var(--pl-text);
+    font-family: var(--lumo-font-family, sans-serif);
+    white-space: nowrap;
+}
+
+.pl-topbar-brand,
+.pl-topbar-stats,
+.pl-topbar-actions,
+.pl-topbar-stat {
+    display: flex;
+    align-items: center;
+}
+
+.pl-topbar-brand {
+    gap: 10px;
+    min-width: 0;
+}
+
+.pl-topbar-logo {
+    display: flex;
+}
+
+.pl-topbar-title {
+    font-weight: 800;
+    font-size: 17px;
+    letter-spacing: 0.4px;
+    color: var(--pl-item);
+}
+
+.pl-topbar-world {
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 260px;
+}
+
+.pl-topbar-sep {
+    width: 1px;
+    height: 22px;
+    background: var(--pl-panel-border);
+}
+
+.pl-topbar-stats {
+    flex: 1;
+    justify-content: center;
+    gap: 18px;
+    min-width: 0;
+    overflow: hidden;
+    font-size: 13px;
+}
+
+.pl-topbar-stat {
+    gap: 6px;
+}
+
+.pl-topbar-stat vaadin-icon {
+    width: 14px;
+    height: 14px;
+    color: var(--pl-muted);
+}
+
+.pl-topbar-label {
+    color: var(--pl-muted);
+}
+
+.pl-topbar-value {
+    font-weight: 700;
+}
+
+.pl-topbar-value.pl-positive {
+    color: var(--pl-green);
+}
+
+.pl-topbar-value.pl-negative {
+    color: var(--pl-item);
+}
+
+.pl-topbar-actions {
+    gap: 4px;
+}
+
+.pl-topbar-badge {
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--pl-muted);
+    border: 1px solid var(--pl-panel-border);
+    border-radius: 10px;
+    padding: 2px 8px;
+    margin-right: 6px;
+}
+
+.pl-topbar-link {
+    display: flex;
+    padding: 8px;
+    color: var(--pl-muted);
+    border-radius: 6px;
+}
+
+.pl-topbar-link:hover {
+    color: var(--pl-item);
+}
+
+.pl-topbar-link vaadin-icon {
+    width: 18px;
+    height: 18px;
+}
+
+/* small screens: labels go, the values stay */
+@media (max-width: 1250px) {
+    .pl-topbar-label {
+        display: none;
+    }
+}
+
+@media (max-width: 900px) {
+    .pl-topbar-badge,
+    .pl-topbar-world {
+        display: none;
+    }
+}
+
+/* ---------- Selection bar at the bottom ---------- */
+
+.pl-selection {
+    position: absolute;
+    left: 50%;
+    bottom: 16px;
+    transform: translateX(-50%);
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    /* left: 50% would limit the bar to half the screen width (it wrapped early), so the width comes from the content */
+    width: max-content;
+    max-width: calc(100% - 100px);
+    box-sizing: border-box;
+    padding: 8px 12px;
+    background: var(--pl-panel);
+    border: 1px solid var(--pl-panel-border);
+    border-radius: 12px;
+    box-shadow: 0 6px 24px var(--pl-shadow);
+}
+
+.pl-selection-title {
+    font-weight: 800;
+    color: var(--pl-item);
+    margin: 0 6px;
+    white-space: nowrap;
+}
+
+.pl-selection vaadin-text-field,
+.pl-selection vaadin-number-field,
+.pl-selection vaadin-integer-field,
+.pl-selection vaadin-combo-box,
+.pl-selection vaadin-select {
+    padding: 0;
+}
+
+/* ---------- Recipe / resource dropdown items with resource icons ---------- */
+
+.pl-recipe-item {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 2px 0;
+}
+
+.pl-recipe-name {
+    font-weight: 600;
+}
+
+.pl-recipe-flow {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    font-size: var(--lumo-font-size-s);
+    color: var(--lumo-secondary-text-color);
+}
+
+.pl-throughput,
+.pl-resource-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.pl-resource-item {
+    gap: 8px;
+}
+
+.pl-res-icon {
+    border-radius: 3px;
+    flex-shrink: 0;
+}
+
+.pl-recipe-arrow {
+    color: var(--pl-item, #f2a33a);
+    font-weight: 700;
+}
+
+/* ---------- Belt / pipe overview of the selected connection ---------- */
+
+.pl-transport {
+    flex-basis: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    font-size: var(--lumo-font-size-s);
+}
+
+.pl-transport-label {
+    font-weight: 700;
+    color: var(--lumo-secondary-text-color);
+    margin: 0 6px;
+}
+
+.pl-transport-cell {
+    display: inline-flex;
+    gap: 5px;
+    padding: 2px 8px;
+    border-radius: 6px;
+    background: rgba(255, 255, 255, 0.05);
+}
+
+.pl-transport-name {
+    font-weight: 700;
+}
+
+.pl-transport-load {
+    color: var(--lumo-secondary-text-color);
+}
+
+.pl-transport-cell.pl-best {
+    background: rgba(76, 195, 138, 0.18);
+    color: var(--pl-green);
+}
+
+.pl-transport-cell.pl-best .pl-transport-load {
+    color: var(--pl-green);
+}
