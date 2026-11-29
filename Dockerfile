@@ -1,6 +1,6 @@
 # PioneerLab: build the production jar (Vaadin frontend included), then run it on a small JRE image.
 
-FROM eclipse-temurin:21-jdk AS build
+FROM eclipse-temurin:25-jdk AS build
 WORKDIR /app
 # maven wrapper + pom first, so the dependencies are cached as long as the pom does not change
 COPY .mvn .mvn
@@ -15,7 +15,7 @@ RUN (command -v curl >/dev/null || (apt-get update && apt-get install -y --no-in
 # the Vaadin plugin downloads its own node.js and builds the frontend bundle
 RUN ./mvnw -q -B -DskipTests package
 
-FROM eclipse-temurin:21-jre
+FROM eclipse-temurin:25-jre
 # fixed uid, so update.sh can give the sessions folder on the host to this user
 RUN useradd --system --uid 10001 --create-home pioneer && mkdir -p /data/sessions && chown -R pioneer /data
 WORKDIR /app
