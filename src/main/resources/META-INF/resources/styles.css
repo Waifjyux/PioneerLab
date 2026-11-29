@@ -1188,3 +1188,91 @@ vaadin-popover.pl-settings-popover {
         display: none;
     }
 }
+
+/* ---------- Build cost dialog (BuildCostDialog) ---------- */
+.pl-cost-steps {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-top: 12px;
+}
+
+.pl-cost-row {
+    display: grid;
+    grid-template-columns: minmax(170px, auto) 1fr;
+    align-items: center;
+    gap: 12px;
+    padding: 6px 8px;
+    border-radius: 8px;
+    background: var(--lumo-contrast-5pct);
+}
+
+.pl-cost-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 600;
+}
+
+.pl-cost-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    font-size: var(--lumo-font-size-s);
+}
+
+.pl-cost-chips .pl-auto-chip {
+    background: var(--lumo-contrast-10pct);
+}
+
+.pl-cost-icon {
+    width: 16px;
+    height: 16px;
+    color: var(--lumo-primary-color);
+}
+
+.pl-cost-total {
+    margin-top: 14px;
+    padding: 10px 12px;
+    border-left: 3px solid var(--lumo-primary-color);
+    border-radius: 8px;
+    background: var(--lumo-contrast-5pct);
+}
+
+.pl-cost-total-title {
+    display: block;
+    font-weight: 700;
+    margin-bottom: 6px;
+}
+
+.pl-cost-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 4px 16px;
+}
+
+.pl-cost-line {
+    display: grid;
+    grid-template-columns: 22px 1fr auto;
+    align-items: center;
+    gap: 8px;
+    padding: 2px 0;
+}
+
+.pl-cost-line .pl-cost-icon {
+    width: 18px;
+    height: 18px;
+    justify-self: center;
+}
+
+.pl-cost-amount {
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 600px) {
+    .pl-cost-row {
+        grid-template-columns: 1fr;
+        gap: 6px;
+    }
+}

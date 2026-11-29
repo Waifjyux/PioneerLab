@@ -515,6 +515,15 @@ public class Factory {
     // Connects everything that machines still miss to the input port and everything that is left to the output port
     // (once, when the user asks for it). Returns how many port belts were added / grew.
     public int connectPorts(GameSettings settings) {
+        return portWork(settings, true);
+    }
+
+    // true when connectPorts would add / grow at least one port belt (the "Connect to ports" button is shown then)
+    public boolean canConnectPorts(GameSettings settings) {
+        return portWork(settings, false) > 0;
+    }
+
+    private int portWork(GameSettings settings, boolean apply) {
         int changed = 0;
         for (FactoryMachine machine : machines) {
             if (machine.isOpen()) {
@@ -524,6 +533,9 @@ public class Factory {
                 for (Map.Entry<Resource, Float> in : machine.getInputsPerMinute(settings).entrySet()) {
                     float missing = in.getValue() - getIncoming(machine.getId(), in.getKey());
                     if (missing > tolerance(in.getValue())) {
+                        if (!apply) {
+                            return 1;
+                        }
                         addToPort(PORT, machine.getId(), in.getKey(), missing);
                         changed++;
                     }
@@ -532,6 +544,9 @@ public class Factory {
             for (Map.Entry<Resource, Float> out : machine.getOutputsPerMinute(settings).entrySet()) {
                 float left = out.getValue() - getOutgoing(machine.getId(), out.getKey());
                 if (left > tolerance(out.getValue())) {
+                    if (!apply) {
+                        return 1;
+                    }
                     addToPort(machine.getId(), PORT, out.getKey(), left);
                     changed++;
                 }

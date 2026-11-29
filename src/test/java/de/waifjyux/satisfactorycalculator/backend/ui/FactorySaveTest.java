@@ -175,7 +175,9 @@ class FactorySaveTest {
         // nothing is at the factory ports until it is connected on purpose
         assertTrue(smelting.getPortOutputs().isEmpty());
         assertNotNull(save.checkLink(0, 1, Resource.IRON_INGOT));
+        assertTrue(smelting.canConnectPorts(settings));
         assertEquals(2, smelting.connectPorts(settings));              // ore in, ingot out
+        assertFalse(smelting.canConnectPorts(settings));               // all connected: button is gone
         assertEquals(120f, smelting.getPortInputs().get(Resource.IRON_ORE), 0.001f);
         assertEquals(120f, smelting.getPortOutputs().get(Resource.IRON_INGOT), 0.001f);
         assertTrue(smelting.getInputs(settings).isEmpty());           // nothing missing any more

@@ -40,6 +40,7 @@ class SelectionBar extends Div {
     private final Div transportOverview = new Div();
     private boolean shownEmptyFactory;           // the factory bar shows Auto setup (empty) or Connect to ports
     private boolean shownPorts;                  // ... and Remove ports when there are port belts
+    private boolean shownCanConnect;             // ... Connect to ports only when something is still free
     private final java.util.function.IntConsumer autoSetup;
     private final Runnable duplicate;
 
@@ -54,7 +55,8 @@ class SelectionBar extends Div {
             // (or got / lost its port belts: Remove ports)
             boolean factoryChanged = change == CalculatorState.Change.DATA && state.isFactorySelected()
                     && state.getSelectedMachine() == null && state.getSelectedConnection() == null && state.getSelectedLink() == null
-                    && (shownEmptyFactory != state.getFactory().getMachines().isEmpty() || shownPorts != state.getFactory().hasPorts());
+                    && (shownEmptyFactory != state.getFactory().getMachines().isEmpty() || shownPorts != state.getFactory().hasPorts()
+                        || shownCanConnect != state.getFactory().canConnectPorts(state.getSettings()));
             if (change != CalculatorState.Change.DATA || factoryChanged) {
                 rebuild();
             } else {
@@ -103,6 +105,7 @@ class SelectionBar extends Div {
         name.setMaxLength(de.waifjyux.satisfactorycalculator.backend.ui.SaveLimits.MAX_NAME);
         shownEmptyFactory = factory.getMachines().isEmpty();
         shownPorts = factory.hasPorts();
+        shownCanConnect = factory.canConnectPorts(state.getSettings());
         name.setValue(factory.getName() == null ? "" : factory.getName());
         name.setValueChangeMode(ValueChangeMode.LAZY);
         name.addValueChangeListener(e -> {
@@ -121,17 +124,25 @@ class SelectionBar extends Div {
             auto.setTooltipText("Plan and build a production chain, e.g. 40 Modular Frames per minute");
             add(auto);
         } else {
-            // nothing goes to the factory ports by itself, only when asked for
-            Button ports = new Button("Connect to ports", VaadinIcon.CONNECT.create(), e -> {
-                int changed = state.getFactory().connectPorts(state.getSettings());
-                Notifications.info(changed == 0 ? "Nothing is missing or left over"
-                        : changed + " belt" + (changed > 1 ? "s" : "") + " to the factory ports");
-                state.dataChanged();
-            });
-            ports.addThemeVariants(ButtonVariant.LUMO_TERTIARY);
-            ports.setTooltipText("Everything machines still miss comes from the input port (top), everything left over "
-                    + "goes to the output port (bottom). Only now, later changes are not connected by themselves.");
-            add(ports);
+            // nothing goes to the factory ports by itself, only when asked for; the button is only there when
+            // a machine still misses something or has something left (gone again once everything is connected)
+            if (shownCanConnect) {
+                Button ports = new Button("Connect to ports", VaadinIcon.CONNECT.create(), e -> {
+                    int changed = state.getFactory().connectPorts(state.getSettings());
+                    Notifications.info(changed == 0 ? "Nothing is missing or left over"
+                            : changed + " belt" + (changed > 1 ? "s" : "") + " to the factory ports");
+                    state.dataChanged();
+                });
+                ports.addThemeVariants(ButtonVariant.LUMO_TERTIARY);
+                ports.setTooltipText("Everything machines still miss comes from the input port (top), everything left over "
+                        + "goes to the output port (bottom). Only now, later changes are not connected by themselves.");
+                add(ports);
+            }
+            add(buildCostButton(() -> {
+                Factory live = state.getFactory();
+                return new BuildCostDialog(live.getName() == null || live.getName().isBlank() ? "Factory" : live.getName(),
+                        live.getMachines());
+            }));
             if (factory.hasPorts()) {
                 Button remove = new Button("Remove ports", VaadinIcon.UNLINK.create(), e -> {
                     int removed = state.getFactory().removePorts();
@@ -211,10 +222,19 @@ class SelectionBar extends Div {
             count.addClassName("pl-selection-hint");
             add(count);
         }
-        add(hint, duplicateButton(), deleteButton(() -> {
+        add(hint, duplicateButton(), buildCostButton(() -> new BuildCostDialog(
+                state.getSelectedMachines().size() + " machines", state.getSelectedMachines())), deleteButton(() -> {
             machines.forEach(m -> state.getFactory().removeMachine(m.getId()));
             state.dataChanged();
         }));
+    }
+
+    // what the machines cost to build, as a dialog (built when clicked, so it shows the current machines)
+    private static Button buildCostButton(java.util.function.Supplier<BuildCostDialog> dialog) {
+        Button button = new Button("Build cost", VaadinIcon.HAMMER.create(), e -> dialog.get().open());
+        button.addThemeVariants(ButtonVariant.LUMO_TERTIARY);
+        button.setTooltipText("Which parts you need to place these buildings, step by step and in total");
+        return button;
     }
 
     private Button duplicateButton() {
