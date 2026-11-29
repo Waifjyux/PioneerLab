@@ -374,6 +374,20 @@ html.pl-light[theme] {
     white-space: nowrap;
 }
 
+/* several machines selected: "3× Constructor, 2× Smelter" + hint */
+.pl-selection-summary {
+    max-width: 420px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.pl-selection-hint {
+    color: var(--pl-muted);
+    font-size: 13px;
+    white-space: nowrap;
+}
+
 .pl-selection vaadin-text-field,
 .pl-selection vaadin-number-field,
 .pl-selection vaadin-integer-field,

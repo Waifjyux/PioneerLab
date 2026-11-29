@@ -698,3 +698,13 @@ factory-graph {
     stroke-dasharray: 2 10;
     opacity: 0.8;
 }
+
+/* ---------- Several machines: rectangle while Ctrl + dragging ---------- */
+.pl-select-rect {
+    position: absolute;
+    z-index: 6;
+    pointer-events: none;
+    background: color-mix(in srgb, var(--pl-item) 10%, transparent);
+    border: 1px dashed var(--pl-item);
+    border-radius: 4px;
+}

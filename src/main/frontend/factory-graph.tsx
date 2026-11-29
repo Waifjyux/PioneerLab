@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import {
     Background,
     BackgroundVariant,
@@ -43,10 +43,15 @@ document.addEventListener('mousedown', clearBalanceHighlight);
 // one grid cell = one machine, machines snap cell by cell
 const CELL_WIDTH = 260;
 const CELL_HEIGHT = 240;
-const PADDING = 20;
+const PADDING = 60;
 const HEADER = 60;
 const FOOTER = 60;
-const MIN_FACTORY_WIDTH = 2 * CELL_WIDTH + 2 * PADDING;
+const MIN_FACTORY_WIDTH = CELL_WIDTH + 2 * PADDING;
+// the visible machine box inside its cell (.pl-cell padding 40px 30px): the selection rectangle counts only this
+const BOX_X = 30;
+const BOX_Y = 40;
+const BOX_WIDTH = CELL_WIDTH - 2 * BOX_X;
+const BOX_HEIGHT = CELL_HEIGHT - 2 * BOX_Y;
 const MIN_FACTORY_HEIGHT = CELL_HEIGHT + HEADER + FOOTER;
 
 // ---------- Model from the server (FactoryGraph.java) ----------
@@ -88,7 +93,9 @@ type Position2 = { id: string; x: number; y: number };
 type Events = {
     onMove: (detail: { nodes: Position2[] }) => void;
     onConnect: (detail: { from: string; to: string; resource: string }) => void;
-    onSelect: (detail: { id: string }) => void;
+    onSelect: (detail: { id: string; add: boolean }) => void;
+    onSelectMany: (detail: { ids: string[] }) => void;
+    onDuplicate: (detail: Record<string, never>) => void;
     onDelete: (detail: { ids: string[] }) => void;
     onHistory: (detail: { action: 'undo' | 'redo' }) => void;
     onDrop: (detail: { type: string; factory: number; x: number; y: number }) => void;
@@ -219,14 +226,14 @@ function FreeChip({ nodeId, side, accepted, label, title }: {
     );
 }
 
-function MachineNode({ id, data }: NodeProps<MachineFlowNode>) {
+function MachineNode({ id, data, selected }: NodeProps<MachineFlowNode>) {
     const freeIn = data.openInputs && data.openInputs.length > 0;
     const freeOut = data.openOutputs && data.openOutputs.length > 0;
     const inCount = data.inputs.length + (data.acceptsAnyItem || freeIn ? 1 : 0);
     const outCount = data.outputs.length + (freeOut ? 1 : 0);
     return (
         <div className="pl-cell" style={{ width: CELL_WIDTH, height: CELL_HEIGHT }}>
-            <div className={`pl-machine ${data.selected ? 'pl-selected' : ''} ${data.problem ? 'pl-problem' : ''}`}>
+            <div className={`pl-machine ${selected ? 'pl-selected' : ''} ${data.problem ? 'pl-problem' : ''}`}>
                 <div className={`pl-ports pl-ports-in ${inCount > 2 ? 'pl-compact' : ''}`}>
                     {data.inputs.map((p) => <PortChip key={p.resource} port={p} side="target" nodeId={id} />)}
                     {data.acceptsAnyItem && <FreeChip nodeId={id} side="target" accepted="items" label="Any item"
@@ -625,6 +632,8 @@ function Graph({ model, events }: { model: Model; events: Events }) {
     const wrapper = useRef<HTMLDivElement>(null);
     const [nodes, setNodes] = useState<FlowNode[]>([]);
     const nodesRef = useRef<FlowNode[]>([]);
+    const modelRef = useRef(model);
+    modelRef.current = model;
     const [dragging, setDragging] = useState<Dragging>(null);
     nodesRef.current = nodes;
 
@@ -718,6 +727,61 @@ function Graph({ model, events }: { model: Model; events: Events }) {
         events.onMove({ nodes: [...moved.values()] });
     }, [events]);
 
+    // ---------- Rectangle: Ctrl + drag on empty space ----------
+    // Done here, not with React Flow's own box selection: only the visible machine box counts (not the empty edge of
+    // its cell) and the selection stays with the server. The Ctrl mouse down is taken before React Flow sees it (no
+    // panning), machines are marked live while drawing, at the end they go to the server like every other selection.
+    const [rectangle, setRectangle] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
+    const caught = useCallback((r: { x0: number; y0: number; x1: number; y1: number }) => {
+        const a = flow.screenToFlowPosition({ x: r.x0, y: r.y0 });
+        const b = flow.screenToFlowPosition({ x: r.x1, y: r.y1 });
+        const x0 = Math.min(a.x, b.x), x1 = Math.max(a.x, b.x);
+        const y0 = Math.min(a.y, b.y), y1 = Math.max(a.y, b.y);
+        return new Set(nodesRef.current.filter((n) => n.type === 'machine'
+            && n.position.x + BOX_X < x1 && x0 < n.position.x + BOX_X + BOX_WIDTH
+            && n.position.y + BOX_Y < y1 && y0 < n.position.y + BOX_Y + BOX_HEIGHT).map((n) => n.id));
+    }, [flow]);
+    const markCaught = useCallback((ids: Set<string>) => {
+        setNodes((current) => current.map((n) => n.type === 'machine' && n.selected !== ids.has(n.id)
+            ? { ...n, selected: ids.has(n.id) } : n));
+    }, []);
+    const startRectangle = useCallback((e: ReactPointerEvent<HTMLDivElement>) => {
+        const target = e.target as HTMLElement;
+        const onSomething = target.closest('.pl-machine, .react-flow__edge, .react-flow__handle, .pl-factory-head, '
+            + '.pl-factory-foot, .pl-factory-ports, .react-flow__controls, .pl-edge-label, .pl-drawer, .pl-start');
+        if (!(e.ctrlKey || e.metaKey) || e.button !== 0 || onSomething) {
+            return;  // Ctrl + click on a machine adds it (onNodeClick), everything else as usual
+        }
+        e.stopPropagation();
+        e.preventDefault();
+        const r = { x0: e.clientX, y0: e.clientY, x1: e.clientX, y1: e.clientY };
+        setRectangle(r);
+        markCaught(new Set());
+        const move = (ev: PointerEvent) => {
+            r.x1 = ev.clientX;
+            r.y1 = ev.clientY;
+            setRectangle({ ...r });
+            markCaught(caught(r));
+        };
+        const up = () => {
+            window.removeEventListener('pointermove', move);
+            window.removeEventListener('pointerup', up);
+            setRectangle(null);
+            // the click that follows the release would clear the selection (pane) or select one machine: swallow it
+            const swallow = (ev: MouseEvent) => ev.stopPropagation();
+            window.addEventListener('click', swallow, { capture: true, once: true });
+            setTimeout(() => window.removeEventListener('click', swallow, { capture: true }), 0);
+            const ids = [...caught(r)];
+            if (ids.length > 0) {
+                events.onSelectMany({ ids });
+            } else {
+                setNodes(toNodes(modelRef.current));  // nothing caught: back to what the server says
+            }
+        };
+        window.addEventListener('pointermove', move);
+        window.addEventListener('pointerup', up);
+    }, [caught, markCaught, events]);
+
     // out:RES -> in:RES, or one side is a free port (sink / machine without recipe) that accepts the resource
     const isValidConnection = useCallback((c: Connection | Edge) => {
         const source = c.sourceHandle ?? '';
@@ -802,6 +866,18 @@ function Graph({ model, events }: { model: Model; events: Events }) {
                 events.onHistory({ action: key === 'y' || event.shiftKey ? 'redo' : 'undo' });
                 return;
             }
+            // Ctrl+D (the browser would add a bookmark): duplicate the selected machines
+            if ((event.ctrlKey || event.metaKey) && key === 'd') {
+                event.preventDefault();
+                if (model.machines.some((m) => m.selected)) {
+                    events.onDuplicate({});
+                }
+                return;
+            }
+            if (event.key === 'Escape') {
+                events.onSelect({ id: '', add: false });
+                return;
+            }
             if (event.key !== 'Delete' && event.key !== 'Backspace') {
                 return;
             }
@@ -856,6 +932,7 @@ function Graph({ model, events }: { model: Model; events: Events }) {
         <BeltLanesContext.Provider value={beltLanes}>
             <div className="pl-graph" ref={wrapper} tabIndex={0}
                  onMouseDown={(e) => (e.currentTarget as HTMLDivElement).focus()}
+                 onPointerDownCapture={startRectangle}
                  onDragOver={handleDragOver} onDrop={handleDrop}>
                 <ReactFlow
                     nodes={nodes}
@@ -871,9 +948,11 @@ function Graph({ model, events }: { model: Model; events: Events }) {
                     elevateEdgesOnSelect={false}
                     onNodesChange={onNodesChange}
                     onNodeDragStop={onNodeDragStop}
-                    onNodeClick={(_, n) => events.onSelect({ id: n.id })}
-                    onEdgeClick={(_, e) => events.onSelect({ id: e.id })}
-                    onPaneClick={() => events.onSelect({ id: '' })}
+                    onNodeClick={(e, n) => events.onSelect({ id: n.id, add: e.ctrlKey || e.metaKey })}
+                    onEdgeClick={(_, e) => events.onSelect({ id: e.id, add: false })}
+                    onPaneClick={() => events.onSelect({ id: '', add: false })}
+                    selectionKeyCode={null}
+                    multiSelectionKeyCode={null}
                     onEdgeMouseEnter={(_, e) => setHoveredEdge(e.id)}
                     onEdgeMouseLeave={() => setHoveredEdge(null)}
                     isValidConnection={isValidConnection}
@@ -886,6 +965,14 @@ function Graph({ model, events }: { model: Model; events: Events }) {
                     <Background variant={BackgroundVariant.Lines} gap={[CELL_WIDTH, CELL_HEIGHT]} />
                     <Controls showInteractive={false} position="bottom-left" />
                 </ReactFlow>
+                {rectangle && (
+                    <div className="pl-select-rect" style={{
+                        left: Math.min(rectangle.x0, rectangle.x1) - (wrapper.current?.getBoundingClientRect().left ?? 0),
+                        top: Math.min(rectangle.y0, rectangle.y1) - (wrapper.current?.getBoundingClientRect().top ?? 0),
+                        width: Math.abs(rectangle.x1 - rectangle.x0),
+                        height: Math.abs(rectangle.y1 - rectangle.y0),
+                    }} />
+                )}
                 {model.factories.length === 0 && (
                     <div className="pl-start">
                         <div className="pl-start-title">Start with a factory</div>
@@ -909,6 +996,8 @@ class FactoryGraphElement extends ReactAdapterElement {
         const [model] = hooks.useState<Model>('model');
         const events: Events = {
             onMove: hooks.useCustomEvent('graph-move'),
+            onSelectMany: hooks.useCustomEvent('graph-select-many'),
+            onDuplicate: hooks.useCustomEvent('graph-duplicate'),
             onConnect: hooks.useCustomEvent('graph-connect'),
             onSelect: hooks.useCustomEvent('graph-select'),
             onDelete: hooks.useCustomEvent('graph-delete'),

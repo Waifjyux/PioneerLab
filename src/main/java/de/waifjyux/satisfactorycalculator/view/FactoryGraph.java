@@ -76,8 +76,16 @@ public class FactoryGraph extends ReactAdapterComponent implements HasSize {
     public record ConnectEvent(String from, String to, String resource) {
     }
 
-    // id = node / edge id, empty = nothing selected
-    public record SelectEvent(String id) {
+    // id = node / edge id, empty = nothing selected; add = Ctrl was held (machine is added to / taken out of the selection)
+    public record SelectEvent(String id, boolean add) {
+    }
+
+    // machines inside the rectangle drawn with Ctrl + drag (node ids, may also contain factories, they are ignored)
+    public record SelectManyEvent(List<String> ids) {
+    }
+
+    // Ctrl+D: duplicate what is selected
+    public record DuplicateEvent() {
     }
 
     public record DeleteEvent(List<String> ids) {
@@ -114,6 +122,14 @@ public class FactoryGraph extends ReactAdapterComponent implements HasSize {
 
     public void onSelect(SerializableConsumer<SelectEvent> listener) {
         listen("graph-select", SelectEvent.class, listener);
+    }
+
+    public void onSelectMany(SerializableConsumer<SelectManyEvent> listener) {
+        listen("graph-select-many", SelectManyEvent.class, listener);
+    }
+
+    public void onDuplicate(SerializableConsumer<DuplicateEvent> listener) {
+        listen("graph-duplicate", DuplicateEvent.class, listener);
     }
 
     public void onDelete(SerializableConsumer<DeleteEvent> listener) {

@@ -76,6 +76,32 @@ public class Factory {
         connections.removeIf(connection -> connection.fromMachineId() == id || connection.toMachineId() == id);
     }
 
+    // copies of the given machines with all their settings, moved by dx / dy, plus copies of the belts between them
+    // (belts to other machines or to the factory ports are not copied). Returns original id -> copy, in order
+    public Map<Integer, FactoryMachine> duplicate(java.util.Collection<Integer> ids, double dx, double dy) {
+        Map<Integer, FactoryMachine> copies = new java.util.LinkedHashMap<>();
+        for (int id : ids) {
+            FactoryMachine original = getMachine(id);
+            FactoryMachine copy = addMachine(original.getMachine());
+            copy.setRecipe(original.getRecipe());
+            copy.setExtractedResource(original.getExtractedResource());
+            copy.setNodeQuality(original.getNodeQuality());
+            copy.setClockSpeed(original.getClockSpeed());
+            copy.setSomersloops(original.getSomersloops());
+            copy.setQuantity(original.getQuantity());
+            copy.setPosition(original.getX() + dx, original.getY() + dy);
+            copies.put(id, copy);
+        }
+        for (Connection c : List.copyOf(connections)) {
+            FactoryMachine from = copies.get(c.fromMachineId());
+            FactoryMachine to = copies.get(c.toMachineId());
+            if (from != null && to != null) {
+                connections.add(new Connection(from.getId(), to.getId(), c.resource(), c.amountPerMinute()));
+            }
+        }
+        return copies;
+    }
+
     public FactoryMachine getMachine(int id) {
         return machines.stream()
                 .filter(machine -> machine.getId() == id)

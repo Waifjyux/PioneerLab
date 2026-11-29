@@ -41,10 +41,12 @@ class SelectionBar extends Div {
     private boolean shownEmptyFactory;           // the factory bar shows Auto setup (empty) or Connect to ports
     private boolean shownPorts;                  // ... and Remove ports when there are port belts
     private final java.util.function.IntConsumer autoSetup;
+    private final Runnable duplicate;
 
-    SelectionBar(CalculatorState state, java.util.function.IntConsumer autoSetup) {
+    SelectionBar(CalculatorState state, java.util.function.IntConsumer autoSetup, Runnable duplicate) {
         this.state = state;
         this.autoSetup = autoSetup;
+        this.duplicate = duplicate;
         addClassName("pl-selection");
         transportOverview.addClassName("pl-transport");
         state.addListener(this, change -> {
@@ -66,7 +68,9 @@ class SelectionBar extends Div {
     private void rebuild() {
         removeAll();
         balanceAuto = null;
-        if (state.getSelectedMachine() != null) {
+        if (state.isMultiSelection()) {
+            buildMachines(state.getSelectedMachines());
+        } else if (state.getSelectedMachine() != null) {
             buildMachine(state.getSelectedMachine());
         } else if (state.getSelectedConnection() != null) {
             buildConnection(state.getSelectedConnection());
@@ -178,10 +182,44 @@ class SelectionBar extends Div {
         IntegerField quantity = quantityField(machine);
         add(quantity);
         add(balanceButton(machine, quantity, clock));
+        add(duplicateButton());
         add(deleteButton(() -> {
             state.getFactory().removeMachine(machine.getId());
             state.dataChanged();
         }));
+    }
+
+    // ---------- Several machines ----------
+
+    // "5 machines: 3× Constructor, 2× Smelter" + Duplicate + Delete; moving: drag one of them, all follow
+    private void buildMachines(List<FactoryMachine> machines) {
+        int buildings = machines.stream().mapToInt(FactoryMachine::getQuantity).sum();
+        Span summary = new Span(machines.stream()
+                .collect(java.util.stream.Collectors.groupingBy(m -> m.getMachine().getMachine().getName(),
+                        java.util.LinkedHashMap::new, java.util.stream.Collectors.counting()))
+                .entrySet().stream().map(e -> e.getValue() + "× " + e.getKey())
+                .collect(java.util.stream.Collectors.joining(", ")));
+        summary.addClassName("pl-selection-summary");
+        Span hint = new Span("Drag one to move all");
+        hint.addClassName("pl-selection-hint");
+        add(title(machines.size() + " machines"), summary);
+        if (buildings > machines.size()) {
+            Span count = new Span("(" + buildings + " buildings)");
+            count.addClassName("pl-selection-hint");
+            add(count);
+        }
+        add(hint, duplicateButton(), deleteButton(() -> {
+            Factory factory = state.getFactory();
+            machines.forEach(m -> factory.removeMachine(m.getId()));
+            state.dataChanged();
+        }));
+    }
+
+    private Button duplicateButton() {
+        Button button = new Button("Duplicate", VaadinIcon.COPY_O.create(), e -> duplicate.run());
+        button.addThemeVariants(ButtonVariant.LUMO_TERTIARY);
+        button.setTooltipText("Copy with the belts between them, next to the original (Ctrl+D)");
+        return button;
     }
 
     static boolean needsQuality(Machines type) {

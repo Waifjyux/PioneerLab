@@ -47,6 +47,31 @@ class FactorySaveTest {
     }
 
     @Test
+    void duplicate() {
+        FactorySave save = ironPlateSave();
+        Factory factory = save.getFactories().getFirst();
+        FactoryMachine smelter = factory.getMachine(2);
+        smelter.setClockSpeed(1.5f);
+        smelter.setQuantity(3);
+        smelter.setPosition(260, 0);
+
+        // smelter + constructor: both copied with their settings, only the ingot belt between them comes along
+        Map<Integer, FactoryMachine> copies = factory.duplicate(List.of(2, 3), 520, 0);
+        assertEquals(5, factory.getMachines().size());
+        FactoryMachine smelterCopy = copies.get(2);
+        assertEquals(SmelterRecipes.IRON_INGOT, smelterCopy.getRecipe());
+        assertEquals(1.5f, smelterCopy.getClockSpeed());
+        assertEquals(3, smelterCopy.getQuantity());
+        assertEquals(780, smelterCopy.getX());
+        assertEquals(ConstructorRecipes.IRON_PLATE, copies.get(3).getRecipe());
+        assertEquals(3, factory.getConnections().size());
+        assertTrue(factory.getConnections().contains(
+                new Connection(smelterCopy.getId(), copies.get(3).getId(), Resource.IRON_INGOT, 30f)));
+        // the copied smelter gets no ore: the belt from the miner was not copied
+        assertTrue(factory.getConnections().stream().noneMatch(c -> c.toMachineId() == smelterCopy.getId()));
+    }
+
+    @Test
     void jsonRoundTrip() {
         FactorySave save = ironPlateSave();
         save.getSettings().setRecipeCostMultiplier(2f);

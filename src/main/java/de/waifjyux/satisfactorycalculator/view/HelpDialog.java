@@ -51,6 +51,8 @@ class HelpDialog extends Dialog {
         colors.addClassName("pl-help-colors");
 
         Div keys = new Div(
+                key("Ctrl + click / Ctrl + drag", "select several machines, drag one to move all"),
+                key("Ctrl + D", "duplicate"),
                 key("Delete", "remove what is selected"),
                 key("Ctrl + Z / Ctrl + Y", "undo / redo"),
                 key("Mouse wheel", "zoom"),

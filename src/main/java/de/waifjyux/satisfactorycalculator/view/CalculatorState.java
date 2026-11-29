@@ -14,6 +14,8 @@ import lombok.Getter;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
+import java.util.LinkedHashSet;
+import java.util.Set;
 import java.util.List;
 import java.util.function.Consumer;
 
@@ -37,6 +39,8 @@ class CalculatorState {
     private FactorySave save;
     private Integer selectedFactoryIndex;     // factory of the selection (also set when a machine / connection is selected)
     private Integer selectedMachineId;
+    // several machines of one factory (Ctrl+click / Ctrl+drag), only used with 2 or more (one = selectedMachineId)
+    private final Set<Integer> selectedMachineIds = new LinkedHashSet<>();
     private Connection selectedConnection;
     private FactoryLink selectedLink;          // link between two factories (no factory index)
     private final List<Consumer<Change>> listeners = new ArrayList<>();
@@ -87,8 +91,27 @@ class CalculatorState {
     }
 
     boolean isFactorySelected() {
-        return selectedFactoryIndex != null && selectedMachineId == null && selectedConnection == null
-                && selectedLink == null;
+        return selectedFactoryIndex != null && selectedMachineId == null && selectedMachineIds.isEmpty()
+                && selectedConnection == null && selectedLink == null;
+    }
+
+    // two or more machines selected (they are all in the factory of the selection)
+    boolean isMultiSelection() {
+        return !selectedMachineIds.isEmpty();
+    }
+
+    // the selected machines: several, the one selected machine or none
+    List<FactoryMachine> getSelectedMachines() {
+        if (isMultiSelection()) {
+            return selectedMachineIds.stream().map(getFactory()::getMachine).toList();
+        }
+        FactoryMachine single = getSelectedMachine();
+        return single == null ? List.of() : List.of(single);
+    }
+
+    boolean isMachineSelected(int factory, int machineId) {
+        return Integer.valueOf(factory).equals(selectedFactoryIndex)
+                && (Integer.valueOf(machineId).equals(selectedMachineId) || selectedMachineIds.contains(machineId));
     }
 
     // ---------- Changes ----------
@@ -182,6 +205,38 @@ class CalculatorState {
         fire(Change.SELECTION);
     }
 
+    // Ctrl+click: adds the machine to the selection or takes it out. In another factory (or when no machine is
+    // selected) it starts a new selection, a selection always stays inside one factory
+    void toggleMachine(int factory, int machineId) {
+        if (!Integer.valueOf(factory).equals(selectedFactoryIndex) || (selectedMachineId == null && !isMultiSelection())) {
+            selectMachine(factory, machineId);
+            return;
+        }
+        Set<Integer> ids = new LinkedHashSet<>(selectedMachineIds);
+        if (selectedMachineId != null) {
+            ids.add(selectedMachineId);
+        }
+        if (!ids.remove(machineId)) {
+            ids.add(machineId);
+        }
+        selectMachines(factory, ids);
+    }
+
+    // several machines of one factory (one = normal selection, none = nothing selected)
+    void selectMachines(int factory, java.util.Collection<Integer> ids) {
+        if (ids.isEmpty()) {
+            clear();
+            fire(Change.SELECTION);
+        } else if (ids.size() == 1) {
+            selectMachine(factory, ids.iterator().next());
+        } else {
+            clear();
+            selectedFactoryIndex = factory;
+            selectedMachineIds.addAll(ids);
+            fire(Change.SELECTION);
+        }
+    }
+
     // the machine connected to this one (either direction) that was clicked last before it, null if none
     Integer lastClickedNeighbour(int machineId) {
         Factory factory = getFactory();
@@ -237,6 +292,14 @@ class CalculatorState {
         save.removeInvalidLinks();
         record();
         // a deleted factory / machine / connection / link can not stay selected
+        if (isMultiSelection() && selectedFactoryIndex < save.getFactories().size()) {
+            Factory factory = getFactory();
+            List<Integer> left = selectedMachineIds.stream()
+                    .filter(id -> factory.getMachines().stream().anyMatch(m -> m.getId() == id)).toList();
+            if (left.size() != selectedMachineIds.size()) {
+                selectMachines(selectedFactoryIndex, left);
+            }
+        }
         if ((selectedFactoryIndex != null || selectedLink != null) && !stillExists()) {
             clearSelection();
         }
@@ -260,6 +323,7 @@ class CalculatorState {
     private void clear() {
         selectedFactoryIndex = null;
         selectedMachineId = null;
+        selectedMachineIds.clear();
         selectedConnection = null;
         selectedLink = null;
     }

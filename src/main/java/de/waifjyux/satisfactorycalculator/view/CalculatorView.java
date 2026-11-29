@@ -42,10 +42,10 @@ public class CalculatorView extends Div {
     // around its machine cells (+ padding, header for the name, footer for the summary). Same values in factory-graph.tsx.
     static final int CELL_WIDTH = 260;
     static final int CELL_HEIGHT = 240;
-    static final int PADDING = 20;
+    static final int PADDING = 60;
     static final int HEADER = 60;
     static final int FOOTER = 60;
-    static final int MIN_FACTORY_WIDTH = 2 * CELL_WIDTH + 2 * PADDING;
+    static final int MIN_FACTORY_WIDTH = CELL_WIDTH + 2 * PADDING;
     static final int MIN_FACTORY_HEIGHT = CELL_HEIGHT + HEADER + FOOTER;
 
     private static final List<FactoryGraph.PaletteEntry> PALETTE = Arrays.stream(Machines.values())
@@ -77,7 +77,7 @@ public class CalculatorView extends Div {
 
         graph.setSizeFull();
         // top bar, below it the grid with the drawers and the selection bar on top
-        Div stage = new Div(graph, new WorldPanel(state), new TablePanel(state), new SelectionBar(state, this::openAutoSetup));
+        Div stage = new Div(graph, new WorldPanel(state), new TablePanel(state), new SelectionBar(state, this::openAutoSetup, this::duplicateSelection));
         stage.addClassName("pl-stage");
         add(new TopBar(state), stage);
 
@@ -85,6 +85,8 @@ public class CalculatorView extends Div {
         graph.onConnect(this::connect);
         graph.onSelect(this::select);
         graph.onDelete(this::delete);
+        graph.onSelectMany(this::selectMany);
+        graph.onDuplicate(e -> duplicateSelection());
         graph.onDrop(this::drop);
         graph.onNewFactory(this::newFactory);
         graph.onHistory(e -> history(state, "redo".equals(e.action())));
@@ -402,10 +404,67 @@ public class CalculatorView extends Div {
         if (node != null && node.factory() < state.getSave().getFactories().size()) {
             if (node.machine() == null) {
                 state.selectFactory(node.factory());
+            } else if (event.add()) {
+                state.toggleMachine(node.factory(), node.machine());
             } else {
                 state.selectMachine(node.factory(), node.machine());
             }
         }
+    }
+
+    // rectangle (Ctrl + drag): the machines of the factory that has the most of them in it (a selection stays in one
+    // factory). Nothing inside: the selection stays as it was
+    private void selectMany(FactoryGraph.SelectManyEvent event) {
+        Map<Integer, List<Integer>> byFactory = new java.util.TreeMap<>();
+        for (String id : event.ids()) {
+            NodeId node = NodeId.parse(id);
+            if (node != null && node.machine() != null && node.factory() < state.getSave().getFactories().size()) {
+                byFactory.computeIfAbsent(node.factory(), k -> new ArrayList<>()).add(node.machine());
+            }
+        }
+        byFactory.entrySet().stream()
+                .max(Comparator.comparingInt((Map.Entry<Integer, List<Integer>> e) -> e.getValue().size()))
+                .ifPresent(e -> state.selectMachines(e.getKey(), e.getValue()));
+    }
+
+    // Ctrl+D / Duplicate button: copies of the selected machines (with the belts between them) on free cells next to
+    // them - to the right, otherwise below. The copies are selected, so they can be dragged where they belong
+    void duplicateSelection() {
+        List<FactoryMachine> selected = state.getSelectedMachines();
+        if (selected.isEmpty()) {
+            Notifications.info("Select machines first (Ctrl + click or Ctrl + drag for several)");
+            return;
+        }
+        int factoryIndex = state.getSelectedFactoryIndex();
+        Factory factory = state.getFactory();
+        double width = selected.stream().mapToDouble(m -> m.getX() + CELL_WIDTH).max().orElse(0)
+                - selected.stream().mapToDouble(FactoryMachine::getX).min().orElse(0);
+        double height = selected.stream().mapToDouble(m -> m.getY() + CELL_HEIGHT).max().orElse(0)
+                - selected.stream().mapToDouble(FactoryMachine::getY).min().orElse(0);
+        List<double[]> offsets = new ArrayList<>();
+        for (int k = 0; k < 30; k++) {
+            offsets.add(new double[]{width + k * CELL_WIDTH, 0});
+        }
+        for (int k = 0; k < 30; k++) {
+            offsets.add(new double[]{0, height + k * CELL_HEIGHT});
+        }
+        Map<Integer, FactoryMachine> copies = factory.duplicate(selected.stream().map(FactoryMachine::getId).toList(), 0, 0);
+        for (double[] offset : offsets) {
+            copies.forEach((id, copy) -> {
+                FactoryMachine original = factory.getMachine(id);
+                copy.setPosition(original.getX() + offset[0], original.getY() + offset[1]);
+            });
+            if (layoutValid()) {
+                int buildings = copies.values().stream().mapToInt(FactoryMachine::getQuantity).sum();
+                Notifications.info("Duplicated " + copies.size() + (copies.size() == 1 ? " machine" : " machines")
+                        + (buildings > copies.size() ? " (" + buildings + " buildings)" : "") + ", drag them where they belong");
+                state.dataChanged();
+                state.selectMachines(factoryIndex, copies.values().stream().map(FactoryMachine::getId).toList());
+                return;
+            }
+        }
+        copies.values().forEach(c -> factory.removeMachine(c.getId()));
+        Notifications.error("No room next to the selection, move the factory away from the others first");
     }
 
     private void delete(FactoryGraph.DeleteEvent event) {
@@ -589,8 +648,7 @@ public class CalculatorView extends Div {
             missing = "Needs a Resource Well Pressurizer";
         }
         String title = machine.getMachine().getMachine().getName();
-        boolean selected = Integer.valueOf(index).equals(state.getSelectedFactoryIndex())
-                && Integer.valueOf(machine.getId()).equals(state.getSelectedMachineId());
+        boolean selected = state.isMachineSelected(index, machine.getId());
         return new FactoryGraph.MachineNode(index, machine.getId(), machine.getMachine().name(), title, machine.getQuantity(),
                 missing != null ? missing : SelectionBar.describe(machine), info(machine, settings), missing != null,
                 machine.getX(), machine.getY(), inputs, outputs, machine.isAcceptingAnyItem(), openInputs, openOutputs,
