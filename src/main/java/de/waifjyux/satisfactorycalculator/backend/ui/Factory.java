@@ -373,6 +373,13 @@ public class Factory {
         if (Float.isNaN(ratio)) {
             throw new IllegalArgumentException("Nothing to balance against, the connected machines have no recipe yet");
         }
+        if (fitClock) {
+            // the clock is chosen freely up to 100 %; only an overclock the user set (> 100 %) is kept as the upper limit
+            // (else an earlier fit, e.g. 83 %, would be the limit and give more machines than needed)
+            float limit = Math.max(1f, machine.getClockSpeed());
+            ratio = ratio * machine.getClockSpeed() / limit;
+            machine.setClockSpeed(limit);
+        }
         int quantity = Math.max(1, (int) Math.ceil(ratio - 0.001f));
         if (fitClock) {
             double clock = machine.getClockSpeed() * ratio / quantity;

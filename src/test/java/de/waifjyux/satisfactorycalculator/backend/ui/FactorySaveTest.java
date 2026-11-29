@@ -311,6 +311,16 @@ class FactorySaveTest {
         assertEquals(140f, factory.findConnection(ingots.getId(), rods.getId(), Resource.IRON_INGOT).amountPerMinute(), 0.004f);
         assertTrue(factory.getProblems(settings).isEmpty());
 
+        // a clock below 100 % is no limit: from 50 % the exact fit still gives 10 at 93.3333 % (not 19 at 49 %)
+        rods.setClockSpeed(0.5f);
+        assertEquals(10, factory.balance(rods.getId(), settings, true));
+        assertEquals(0.933333f, rods.getClockSpeed(), 0.000001f);
+        // an overclock the user set is the limit: 140 / (15 × 2) -> 5 at 93.3333 % of 200 % = 186.6667 %
+        rods.setClockSpeed(2f);
+        assertEquals(5, factory.balance(rods.getId(), settings, true));
+        assertEquals(1.866667f, rods.getClockSpeed(), 0.000001f);
+        assertTrue(factory.getProblems(settings).isEmpty());
+
         // not connected -> message
         FactoryMachine single = factory.addMachine(Machines.CONSTRUCTOR);
         single.setRecipe(ConstructorRecipes.IRON_PLATE);
