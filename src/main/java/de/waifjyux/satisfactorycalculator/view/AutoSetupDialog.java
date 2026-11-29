@@ -7,12 +7,9 @@ import com.vaadin.flow.component.checkbox.Checkbox;
 import com.vaadin.flow.component.combobox.ComboBox;
 import com.vaadin.flow.component.details.Details;
 import com.vaadin.flow.component.dialog.Dialog;
-import com.vaadin.flow.component.grid.Grid;
-import com.vaadin.flow.component.grid.GridVariant;
 import com.vaadin.flow.component.html.Div;
 import com.vaadin.flow.component.html.Span;
 import com.vaadin.flow.component.icon.VaadinIcon;
-import com.vaadin.flow.component.select.Select;
 import com.vaadin.flow.component.textfield.NumberField;
 import com.vaadin.flow.data.renderer.ComponentRenderer;
 import de.waifjyux.satisfactorycalculator.backend.machine.Machines;
@@ -25,55 +22,69 @@ import de.waifjyux.satisfactorycalculator.backend.resource.Resource;
 import de.waifjyux.satisfactorycalculator.backend.resource.ResourceQuality;
 import de.waifjyux.satisfactorycalculator.backend.ui.Factory;
 import de.waifjyux.satisfactorycalculator.backend.ui.GameSettings;
+import de.waifjyux.satisfactorycalculator.backend.ui.GameSettings.AltRecipes;
+import de.waifjyux.satisfactorycalculator.backend.ui.SaveLimits;
 
+import java.math.BigDecimal;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.EnumSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
-import java.util.stream.Collectors;
+import java.util.function.Function;
 
 /**
- * "I need 40 Modular Frames / min": plans the whole chain, every step can get another recipe (base / the allowed
- * alternates) or be a factory input (then nothing above it is built). Build puts the machines into the factory.
- * Kept simple: only item + amount + result are visible, recipes / stages and options are folded away.
+ * "I need 10 Modular Frames / min": plans the whole chain and shows it as one list (ore on top, the item at the
+ * bottom, like it is built in the factory). Every step can get another recipe or be brought in from outside (then
+ * nothing above it is built). Alternate recipes: off / the ones picked in the world / all, only for this plan; the
+ * picked list itself belongs to the world. Miner tier, node quality and clock mode are folded away.
  */
 class AutoSetupDialog extends Dialog {
 
     private final Factory factory;
-    private final GameSettings settings;
+    private final GameSettings settings;          // copy of the world settings, altRecipes chosen in this dialog
     private final Consumer<Plan> onBuild;
+    private final Consumer<Set<String>> savePicked;
 
     private final ComboBox<Resource> target = new ComboBox<>("Make");
     private final NumberField amount = new NumberField("Per minute");
-    private final Select<Boolean> exactClock = new Select<>();
-    private final Select<Machines> miner = new Select<>();
-    private final Select<ResourceQuality> quality = new Select<>();
-    private final Checkbox useExisting = new Checkbox("Use machines already in the factory");
-    private final Grid<Step> grid = new Grid<>();
-    private final Div summary = new Div();
-    private final Details chain = new Details();
+    private final Seg<AltRecipes> alternates;
+    private final Button editPicked = new Button();
+    private final Span altHint = new Span();
+    private final Seg<Machines> miner;
+    private final Seg<ResourceQuality> quality;
+    private final Seg<Boolean> exactClock;
+    private final Checkbox useExisting = new Checkbox("Use what machines already in the factory make");
+    private final Details more = new Details();
+    private final Div list = new Div();
+    private final Div totals = new Div();
     private final Button build = new Button("Build", VaadinIcon.HAMMER.create());
 
     private final Map<Resource, Source> sources = new EnumMap<>(Resource.class);
     private final Set<Resource> asInput = EnumSet.noneOf(Resource.class);
     private Plan plan;
 
-    AutoSetupDialog(Factory factory, GameSettings settings, Consumer<Plan> onBuild) {
+    AutoSetupDialog(Factory factory, GameSettings worldSettings, Consumer<Set<String>> savePicked, Consumer<Plan> onBuild) {
         this.factory = factory;
-        this.settings = settings;
+        this.settings = GameSettings.fromJson(worldSettings.toJson());
         this.onBuild = onBuild;
+        this.savePicked = savePicked;
         setHeaderTitle("Auto setup – " + (factory.getName() == null || factory.getName().isBlank() ? "Factory" : factory.getName()));
-        setWidth("860px");
+        setWidth("880px");
         setMaxWidth("96vw");
         addClassName("pl-auto-setup");
 
-        // only items that can be made in a machine (raw resources would just be a miner)
+        // ---- what to make ----
+        // only items that can be made in a machine (raw resources would just be a miner); with all alternates, so
+        // the list does not change when the alternates choice changes
+        GameSettings all = GameSettings.fromJson(settings.toJson());
+        all.setAltRecipes(AltRecipes.ALL);
         target.setItems(Arrays.stream(Resource.values())
-                .filter(r -> ProductionPlanner.options(r, settings).stream().anyMatch(s -> !s.isExtractor()))
+                .filter(r -> ProductionPlanner.options(r, all).stream().anyMatch(s -> !s.isExtractor()))
                 .sorted(Comparator.comparing(Resource::getDisplayName))
                 .toList());
         target.setItemLabelGenerator(Resource::getDisplayName);
@@ -83,68 +94,68 @@ class AutoSetupDialog extends Dialog {
             return item;
         }));
         target.setPlaceholder("Pick an item…");
-        target.setWidth("280px");
+        target.setWidth("320px");
+        target.setMaxWidth("100%");
         target.addValueChangeListener(e -> {
             sources.clear();
             asInput.clear();
-            if (e.getValue() != null) {
-                target.setPrefixComponent(Icons.image(e.getValue(), 20));
-            }
+            target.setPrefixComponent(e.getValue() == null ? null : Icons.image(e.getValue(), 20));
             replan();
         });
 
         amount.setValue(10d);
-        amount.setMin(0.01);
-        amount.setMax(de.waifjyux.satisfactorycalculator.backend.ui.SaveLimits.MAX_AMOUNT);
+        // min 0 (not 0.01): the +/- buttons step from min, with 0.01 they went 10 -> 10.01; 0 is caught in replan
+        amount.setMin(0);
+        amount.setMax(SaveLimits.MAX_AMOUNT);
+        amount.setStepButtonsVisible(true);
         amount.setSuffixComponent(new Span("/min"));
-        amount.setWidth("140px");
+        amount.setWidth("160px");
         amount.addValueChangeListener(e -> replan());
 
-        exactClock.setLabel("Machines");
-        exactClock.setItems(true, false);
-        exactClock.setItemLabelGenerator(exact -> exact ? "Exact clock speed (nothing extra)" : "Whole machines at 100 %");
-        exactClock.setValue(true);
-        exactClock.setWidth("260px");
-        exactClock.addValueChangeListener(e -> replan());
+        Div make = new Div(target, amount);
+        make.addClassName("pl-auto-make");
 
-        miner.setLabel("Miner");
-        miner.setItems(Machines.MINER_MK1, Machines.MINER_MK2, Machines.MINER_MK3);
-        miner.setItemLabelGenerator(m -> m.getMachine().getName());
-        miner.setValue(Machines.MINER_MK1);
-        miner.setWidth("140px");
-        miner.addValueChangeListener(e -> replan());
+        // ---- alternate recipes ----
+        alternates = new Seg<>("Alternate recipes", List.of(AltRecipes.NONE, AltRecipes.SELECTED, AltRecipes.ALL),
+                mode -> switch (mode) {
+                    case NONE -> "Off";
+                    case SELECTED -> "My unlocked";
+                    case ALL -> "All";
+                }, settings.getAltRecipes(), mode -> {
+                    settings.setAltRecipes(mode);
+                    if (mode == AltRecipes.SELECTED && settings.getSelectedAltRecipes().isEmpty()) {
+                        pickAlternates();
+                    }
+                    replan();
+                });
+        editPicked.addThemeVariants(ButtonVariant.LUMO_TERTIARY, ButtonVariant.LUMO_SMALL);
+        editPicked.setIcon(VaadinIcon.LIST_SELECT.create());
+        editPicked.addClickListener(e -> pickAlternates());
+        alternates.row.add(editPicked);
+        altHint.addClassName("pl-auto-hint");
+        Div altBox = new Div(alternates.row, altHint);
+        altBox.addClassName("pl-auto-alt");
 
-        quality.setLabel("Nodes");
-        quality.setItems(ResourceQuality.values());
-        quality.setItemLabelGenerator(Format::quality);
-        quality.setValue(ResourceQuality.NORMAL);
-        quality.setWidth("130px");
-        quality.addValueChangeListener(e -> replan());
-
+        // ---- more options (folded) ----
+        miner = new Seg<>("Miner", List.of(Machines.MINER_MK1, Machines.MINER_MK2, Machines.MINER_MK3),
+                m -> m.getMachine().getName().replace("Miner ", ""), Machines.MINER_MK1, m -> replan());
+        quality = new Seg<>("Nodes", List.of(ResourceQuality.values()), Format::quality, ResourceQuality.NORMAL,
+                q -> replan());
+        exactClock = new Seg<>("Machines", List.of(true, false),
+                exact -> exact ? "Adjust clock speed" : "Whole machines at 100 %", true, e -> replan());
+        exactClock.row.setTitle("Adjust clock speed: some machines run slower, nothing extra is made. "
+                + "Whole machines: easier to build, a bit more is made.");
         useExisting.setValue(true);
         useExisting.addValueChangeListener(e -> replan());
+        useExisting.setVisible(!factory.getMachines().isEmpty());
+        Div moreFields = new Div(miner.row, quality.row, exactClock.row, useExisting);
+        moreFields.addClassName("pl-auto-more");
+        more.add(moreFields);
+        more.addClassName("pl-auto-section");
 
-        Div main = new Div(target, amount);
-        main.addClassName("pl-auto-options");
-
-        grid.addThemeVariants(GridVariant.LUMO_COMPACT, GridVariant.LUMO_NO_BORDER);
-        grid.addComponentColumn(this::buildToggle).setHeader("Build").setWidth("64px").setFlexGrow(0);
-        grid.addComponentColumn(AutoSetupDialog::item).setHeader("Item").setWidth("220px").setFlexGrow(0);
-        grid.addComponentColumn(this::sourceField).setHeader("Recipe").setFlexGrow(1);
-        grid.addComponentColumn(AutoSetupDialog::machines).setHeader("Machines").setWidth("210px").setFlexGrow(0);
-        grid.setAllRowsVisible(true);
-        chain.setSummaryText("Recipes and stages");
-        chain.add(new Span("Pick another recipe for a step, or uncheck Build: then it comes into the factory from "
-                + "outside and nothing above it is built."), grid);
-        chain.addClassName("pl-auto-section");
-
-        Div optionFields = new Div(exactClock, miner, quality, useExisting);
-        optionFields.addClassName("pl-auto-options");
-        Details options = new Details("Options", optionFields);
-        options.addClassName("pl-auto-section");
-
-        summary.addClassName("pl-auto-summary");
-        add(main, summary, chain, options);
+        list.addClassName("pl-auto-list");
+        totals.addClassName("pl-auto-totals");
+        add(make, altBox, more, list, totals);
 
         build.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
         build.addClickListener(e -> {
@@ -157,116 +168,158 @@ class AutoSetupDialog extends Dialog {
         replan();
     }
 
+    private void pickAlternates() {
+        AlternatesPicker.open(settings.getSelectedAltRecipes(), picked -> {
+            settings.setSelectedAltRecipes(picked);
+            savePicked.accept(picked);
+            replan();
+        });
+    }
+
     // ---------- Planning ----------
 
     private void replan() {
+        // a recipe picked for a step that is no longer allowed (alternates turned off) goes back to the default
+        sources.values().removeIf(s -> s.recipe() != null && !settings.isAllowed(s.recipe()));
+        updateOptionTexts();
+        list.removeAll();
+        totals.removeAll();
         Resource item = target.getValue();
         Double perMinute = amount.getValue();
-        if (item == null || perMinute == null || perMinute <= 0
-                || perMinute > de.waifjyux.satisfactorycalculator.backend.ui.SaveLimits.MAX_AMOUNT) {
+        if (item == null || perMinute == null || perMinute <= 0 || perMinute > SaveLimits.MAX_AMOUNT) {
             plan = null;
-            grid.setItems(List.of());
-            summary.removeAll();
-            summary.add(new Span("Pick what you want to make and how much per minute."));
+            Span empty = new Span(item == null
+                    ? "Pick what you want to make. PioneerLab plans everything it needs, from the ore to the item, "
+                    + "and builds it into the factory."
+                    : "Enter how much you want per minute.");
+            empty.addClassName("pl-auto-empty");
+            list.add(empty);
+            build.setText("Build");
             build.setEnabled(false);
             return;
         }
-        Map<Resource, Float> existing = useExisting.getValue() ? PlanBuilder.existingSupply(factory, settings) : Map.of();
+        Map<Resource, Float> existing = useExisting.isVisible() && useExisting.getValue()
+                ? PlanBuilder.existingSupply(factory, settings) : Map.of();
         plan = ProductionPlanner.plan(new ProductionPlanner.Request(item, perMinute.floatValue(), settings, sources,
-                asInput, miner.getValue(), quality.getValue(), exactClock.getValue(), existing));
-        // top: what is made, below the steps before it, factory inputs at the end
-        grid.setItems(plan.steps().stream()
-                .sorted(Comparator.comparing((Step s) -> s.isInput()).thenComparing(s -> -s.depth()))
-                .toList());
-        build.setEnabled(plan.steps().stream().anyMatch(s -> s.quantity() > 0));
-        long changed = sources.size() + asInput.size();
-        chain.setSummaryText("Recipes and stages – " + plan.steps().size() + " steps"
-                + (changed == 0 ? ", base recipes" : ", " + changed + " changed"));
-        updateSummary();
+                asInput, miner.value, quality.value, exactClock.value, existing));
+
+        // like in the factory: brought in + ore on top, the item at the bottom
+        List<Step> steps = plan.steps().stream()
+                .sorted(Comparator.comparing((Step s) -> !s.isInput()).thenComparingInt(Step::depth))
+                .toList();
+        Span head = new Span("Build plan");
+        head.addClassName("pl-auto-list-title");
+        Span sub = new Span("from the ore at the top to " + item.getDisplayName() + " at the bottom");
+        sub.addClassName("pl-auto-muted");
+        Div title = new Div(head, sub);
+        title.addClassName("pl-auto-list-head");
+        list.add(title);
+        steps.forEach(s -> list.add(row(s)));
+        updateTotals();
     }
 
-    private void updateSummary() {
-        summary.removeAll();
-        // power of the new machines: built into a scratch factory
-        Factory scratch = new Factory("plan", 0, 0);
-        PlanBuilder.build(scratch, plan);
-        int buildings = scratch.getMachines().stream().mapToInt(m -> m.getQuantity()).sum();
-        float power = scratch.getPowerConsumption(settings);
-        Div flow = new Div();
-        flow.addClassName("pl-auto-flow");
-        plan.steps().stream()
-                .filter(s -> s.quantity() > 0)
-                .sorted(Comparator.comparingInt(Step::depth))
-                .forEach(s -> {
-                    if (flow.getChildren().findAny().isPresent()) {
-                        Span arrow = new Span("→");
-                        arrow.addClassName("pl-recipe-arrow");
-                        flow.add(arrow);
-                    }
-                    Span stepChip = new Span(Icons.image(s.item(), 18), new Span(s.quantity() + "× "
-                            + s.source().machine().getMachine().getName()));
-                    stepChip.addClassName("pl-auto-chip");
-                    stepChip.setTitle(s.item().getDisplayName());
-                    flow.add(stepChip);
-                });
-        summary.add(flow, part(VaadinIcon.COGS, buildings + " buildings"), part(VaadinIcon.BOLT, Format.power(Math.abs(power))));
-        if (!plan.inputs().isEmpty()) {
-            summary.add(part(VaadinIcon.ARROW_DOWN, "Needs " + list(plan.inputs())));
-        }
-        if (!plan.leftovers().isEmpty()) {
-            summary.add(part(VaadinIcon.ARROW_UP, "Leftover " + list(plan.leftovers())));
-        }
+    private void updateOptionTexts() {
+        boolean picked = settings.getAltRecipes() == AltRecipes.SELECTED;
+        editPicked.setVisible(picked);
+        editPicked.setText("Edit list (" + settings.getSelectedAltRecipes().size() + ")");
+        altHint.setText(switch (settings.getAltRecipes()) {
+            case NONE -> "Only the normal recipes. Good if you have not found any hard drives yet.";
+            case SELECTED -> "The alternates you unlocked with hard drives. Pick one per step in the list below.";
+            case ALL -> "Every alternate can be picked per step in the list below.";
+        });
+        more.setSummaryText("More options: " + miner.value.getMachine().getName() + ", "
+                + Format.quality(quality.value).toLowerCase(java.util.Locale.ROOT) + " nodes, "
+                + (exactClock.value ? "adjust clock speed" : "whole machines at 100 %"));
     }
 
-    private static Component part(VaadinIcon icon, String text) {
-        Span span = new Span(icon.create(), new Span(text));
-        span.addClassName("pl-auto-part");
+    // ---------- One step ----------
+
+    private Component row(Step step) {
+        boolean isTarget = step.item() == plan.request().target();
+        boolean canBuild = step.options() != null && !step.options().isEmpty();
+
+        // item + amount
+        Span name = new Span(step.item().getDisplayName());
+        name.addClassName("pl-auto-row-name");
+        Span perMinute = new Span(Format.perMinute(step.item(), step.amountPerMinute())
+                + (step.fromExisting() > 0.001f ? " · " + Format.number(step.fromExisting()) + " from existing" : ""));
+        perMinute.addClassName("pl-auto-muted");
+        Div text = new Div(name, perMinute);
+        text.addClassName("pl-auto-row-text");
+        Div item = new Div(Icons.image(step.item(), 28), text);
+        item.addClassName("pl-auto-row-item");
+
+        // machines
+        Component machines;
+        if (step.isInput()) {
+            machines = muted(canBuild ? "comes from outside" : "comes from outside (can not be made)");
+        } else if (step.quantity() == 0) {
+            machines = muted("from existing machines");
+        } else {
+            Span count = new Span(step.quantity() + "×");
+            count.addClassName("pl-auto-count");
+            Span machine = new Span(step.source().machine().getMachine().getName());
+            Div box = new Div(count, machine);
+            if (Math.abs(step.clockSpeed() - 1f) > 0.000001f) {
+                Span clock = new Span("@ " + percent(step.clockSpeed()));
+                clock.addClassName("pl-auto-clock");
+                clock.setTitle("Clock speed of each machine");
+                box.add(clock);
+            }
+            machines = box;
+        }
+        ((Component) machines).getElement().getClassList().add("pl-auto-row-machines");
+
+        // recipe: a choice only when there is one
+        Component recipe;
+        if (step.isInput() || step.options().size() < 2) {
+            recipe = new Span();
+        } else {
+            recipe = sourceField(step);
+        }
+        recipe.getElement().getClassList().add("pl-auto-row-recipe");
+
+        // bring in / make here
+        Component toggle;
+        if (isTarget || !canBuild) {
+            toggle = new Span();
+        } else {
+            Button b = new Button(step.isInput() ? "Make here" : "Bring in");
+            b.addThemeVariants(ButtonVariant.LUMO_TERTIARY, ButtonVariant.LUMO_SMALL);
+            b.setTooltipText(step.isInput()
+                    ? "Build the machines for " + step.item().getDisplayName() + " in this factory"
+                    : "Do not build it here: " + step.item().getDisplayName()
+                    + " comes into the factory from outside (e.g. from another factory). Nothing above it is built.");
+            b.addClickListener(e -> {
+                if (step.isInput()) {
+                    asInput.remove(step.item());
+                } else {
+                    asInput.add(step.item());
+                }
+                replan();
+            });
+            toggle = b;
+        }
+        toggle.getElement().getClassList().add("pl-auto-row-toggle");
+
+        Div row = new Div(item, machines, recipe, toggle);
+        row.addClassName("pl-auto-row");
+        if (step.isInput()) {
+            row.addClassName("pl-auto-row-input");
+        }
+        if (isTarget) {
+            row.addClassName("pl-auto-row-target");
+        }
+        return row;
+    }
+
+    private static Span muted(String text) {
+        Span span = new Span(text);
+        span.addClassName("pl-auto-muted");
         return span;
     }
 
-    private static String list(Map<Resource, Float> amounts) {
-        return amounts.entrySet().stream()
-                .map(e -> Format.number(e.getValue()) + (e.getKey().isFluid() ? " m³ " : " ") + e.getKey().getDisplayName())
-                .collect(Collectors.joining(", ")) + " per minute";
-    }
-
-    // ---------- Columns ----------
-
-    // unchecked = factory input, nothing above it is planned; the target is always built
-    private Component buildToggle(Step step) {
-        Checkbox box = new Checkbox(!step.isInput());
-        boolean canBuild = step.options() != null && !step.options().isEmpty();
-        box.setEnabled(step.item() != plan.request().target() && canBuild);
-        box.setTooltipText(canBuild ? "Unchecked: comes into the factory from outside" : "Can not be made in a machine");
-        box.addValueChangeListener(e -> {
-            if (e.getValue()) {
-                asInput.remove(step.item());
-            } else {
-                asInput.add(step.item());
-            }
-            replan();
-        });
-        return box;
-    }
-
-    private static Component item(Step step) {
-        Span name = new Span(step.item().getDisplayName());
-        Span amount = new Span(Format.perMinute(step.item(), step.amountPerMinute())
-                + (step.fromExisting() > 0.001f ? " · " + Format.number(step.fromExisting()) + " from existing" : ""));
-        amount.addClassName("pl-auto-muted");
-        Div text = new Div(name, amount);
-        text.addClassName("pl-auto-item-text");
-        Span item = new Span(Icons.image(step.item(), 22), text);
-        item.addClassName("pl-resource-item");
-        return item;
-    }
-
     private Component sourceField(Step step) {
-        if (step.isInput()) {
-            Span input = new Span(step.options() == null || step.options().isEmpty() ? "Factory input (no recipe)" : "Factory input");
-            input.addClassName("pl-auto-muted");
-            return input;
-        }
         List<Source> options = step.options();
         ComboBox<Source> field = new ComboBox<>();
         field.setItems(options);
@@ -274,12 +327,14 @@ class AutoSetupDialog extends Dialog {
         field.setRenderer(new ComponentRenderer<>(this::sourceItem));
         field.getStyle().set("--vaadin-combo-box-overlay-width", "460px");
         field.setWidthFull();
+        field.setTooltipText("Recipe");
         // the plan uses the chosen miner tier, the list has one entry for "extractor"
         field.setValue(step.source().isExtractor()
                 ? options.stream().filter(Source::isExtractor).findFirst().orElse(step.source())
                 : step.source());
-        if (options.size() < 2) {
-            field.setReadOnly(true);
+        long alternatesCount = options.stream().filter(s -> s.recipe() != null && s.recipe().getRecipe().isAltRecipe()).count();
+        if (alternatesCount > 0) {
+            field.setHelperText(alternatesCount == 1 ? "1 alternate" : alternatesCount + " alternates");
         }
         field.addValueChangeListener(e -> {
             if (e.isFromClient() && e.getValue() != null) {
@@ -291,11 +346,11 @@ class AutoSetupDialog extends Dialog {
     }
 
     private String label(Source source) {
-        return source.isExtractor() ? "Extract (" + extractorName(source) + ")" : source.name();
+        return source.isExtractor() ? "Mine it (" + extractorName(source) + ")" : source.name();
     }
 
     private String extractorName(Source source) {
-        Machines machine = source.machine().name().startsWith("MINER") ? miner.getValue() : source.machine();
+        Machines machine = source.machine().name().startsWith("MINER") ? miner.value : source.machine();
         return machine.getMachine().getName();
     }
 
@@ -311,26 +366,84 @@ class AutoSetupDialog extends Dialog {
         return item;
     }
 
-    private static Component machines(Step step) {
-        String text;
-        if (step.isInput()) {
-            text = "–";
-        } else if (step.quantity() == 0) {
-            text = "existing machines";
-        } else {
-            text = step.quantity() + " × " + step.source().machine().getMachine().getName()
-                    + (Math.abs(step.clockSpeed() - 1f) > 0.000001f ? " @ " + percent(step.clockSpeed()) : "");
+    // ---------- Totals ----------
+
+    private void updateTotals() {
+        // power of the new machines: built into a scratch factory
+        Factory scratch = new Factory("plan", 0, 0);
+        PlanBuilder.build(scratch, plan);
+        int buildings = scratch.getMachines().stream().mapToInt(m -> m.getQuantity()).sum();
+        float power = scratch.getPowerConsumption(settings);
+        totals.add(part(VaadinIcon.COGS, buildings + (buildings == 1 ? " building" : " buildings")),
+                part(VaadinIcon.BOLT, Format.power(Math.abs(power)) + " power"));
+        if (!plan.inputs().isEmpty()) {
+            totals.add(amounts("Brought in", plan.inputs()));
         }
-        Span span = new Span(text);
-        if (step.isInput() || step.quantity() == 0) {
-            span.addClassName("pl-auto-muted");
+        if (!plan.leftovers().isEmpty()) {
+            totals.add(amounts("Left over", plan.leftovers()));
         }
+        build.setText(buildings == 0 ? "Build" : "Build " + buildings + (buildings == 1 ? " building" : " buildings"));
+        build.setEnabled(plan.steps().stream().anyMatch(s -> s.quantity() > 0));
+    }
+
+    private static Component part(VaadinIcon icon, String text) {
+        Span span = new Span(icon.create(), new Span(text));
+        span.addClassName("pl-auto-part");
         return span;
+    }
+
+    private static Component amounts(String label, Map<Resource, Float> amounts) {
+        Span name = new Span(label);
+        name.addClassName("pl-auto-muted");
+        Div box = new Div(name);
+        box.addClassName("pl-auto-part");
+        new LinkedHashMap<>(amounts).forEach((r, v) -> {
+            Span chip = new Span(Icons.image(r, 18), new Span(Format.perMinute(r, v)));
+            chip.addClassName("pl-auto-chip");
+            chip.setTitle(r.getDisplayName());
+            box.add(chip);
+        });
+        return box;
     }
 
     // 4 decimals like the game, without trailing zeros
     private static String percent(float clock) {
-        return java.math.BigDecimal.valueOf(Math.round(clock * 1_000_000d) / 10_000d).stripTrailingZeros().toPlainString() + " %";
+        return BigDecimal.valueOf(Math.round(clock * 1_000_000d) / 10_000d).stripTrailingZeros().toPlainString() + " %";
+    }
+
+    // ---------- Button group ----------
+
+    /** A label + buttons side by side, the chosen one in orange (like the settings menu). */
+    private static final class Seg<T> {
+        final Div row = new Div();
+        T value;
+
+        Seg(String label, List<T> values, Function<T, String> text, T initial, Consumer<T> onChange) {
+            value = initial;
+            Span name = new Span(label);
+            name.addClassName("pl-auto-seg-label");
+            Div group = new Div();
+            group.addClassName("pl-seg-group");
+            Map<T, Button> buttons = new LinkedHashMap<>();
+            Runnable mark = () -> buttons.forEach((v, b) -> b.getElement().getClassList().set("pl-seg-active", v.equals(value)));
+            for (T v : values) {
+                Button b = new Button(text.apply(v));
+                b.addClassName("pl-seg");
+                b.addThemeVariants(ButtonVariant.LUMO_SMALL);
+                b.addClickListener(e -> {
+                    if (!v.equals(value)) {
+                        value = v;
+                        mark.run();
+                        onChange.accept(v);
+                    }
+                });
+                buttons.put(v, b);
+                group.add(b);
+            }
+            mark.run();
+            row.add(name, group);
+            row.addClassName("pl-auto-seg");
+        }
     }
 
 }

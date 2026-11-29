@@ -59,18 +59,6 @@ class WorldPanel extends Div {
     private final Button pickAlternates = new Button(VaadinIcon.LIST_SELECT.create(), e -> alternatesDialog());
     private boolean updating;
 
-    // every alternate recipe of every machine, sorted by name
-    private static final List<AltEntry> ALTERNATES = java.util.Arrays.stream(Machines.values())
-            .flatMap(m -> m.getRecipes().stream().filter(r -> r.getRecipe().isAltRecipe()).map(r -> new AltEntry(m, r)))
-            .sorted(Comparator.comparing(a -> a.recipe().getRecipe().name()))
-            .toList();
-
-    record AltEntry(Machines machine, MachineRecipe recipe) {
-        String key() {
-            return GameSettings.key(recipe);
-        }
-    }
-
     WorldPanel(CalculatorState state) {
         this.state = state;
         addClassName("pl-drawer");
@@ -289,92 +277,16 @@ class WorldPanel extends Div {
     private void updatePickButton() {
         pickAlternates.setVisible(state.getSettings().getAltRecipes() == AltRecipes.SELECTED);
         pickAlternates.setText("Pick alternates (" + state.getSettings().getSelectedAltRecipes().size() + " of "
-                + ALTERNATES.size() + ")");
+                + AlternatesPicker.ALTERNATES.size() + ")");
     }
 
     // list of all alternate recipes with check boxes + search, like the hard drive unlocks in the game
     private void alternatesDialog() {
-        Set<String> picked = new HashSet<>(state.getSettings().getSelectedAltRecipes());
-
-        Grid<AltEntry> grid = new Grid<>();
-        grid.setSelectionMode(Grid.SelectionMode.MULTI);
-        grid.addThemeVariants(GridVariant.LUMO_COMPACT, GridVariant.LUMO_ROW_STRIPES);
-        grid.addComponentColumn(entry -> SelectionBar.recipeItem(entry.recipe())).setHeader("Recipe").setFlexGrow(3);
-        grid.addColumn(entry -> entry.machine().getMachine().getName()).setHeader("Machine").setAutoWidth(true).setFlexGrow(0);
-        grid.setItems(ALTERNATES);
-        ALTERNATES.stream().filter(a -> picked.contains(a.key())).forEach(grid::select);
-        grid.setWidth("720px");
-        grid.setHeight("480px");
-
-        TextField search = new TextField();
-        search.setPlaceholder("Search recipe, part or machine");
-        search.setPrefixComponent(VaadinIcon.SEARCH.create());
-        search.setClearButtonVisible(true);
-        search.setWidthFull();
-        search.setValueChangeMode(ValueChangeMode.EAGER);
-
-        Span count = new Span();
-        Runnable updateCount = () -> count.setText(picked.size() + " of " + ALTERNATES.size() + " picked");
-        updateCount.run();
-
-        // the grid only knows the visible rows, the picked keys are kept in the set
-        boolean[] filtering = {false};
-        grid.addSelectionListener(e -> {
-            if (filtering[0]) {
-                return;
-            }
-            grid.getListDataView().getItems().forEach(a -> {
-                if (e.getAllSelectedItems().contains(a)) {
-                    picked.add(a.key());
-                } else {
-                    picked.remove(a.key());
-                }
-            });
-            updateCount.run();
-        });
-        search.addValueChangeListener(e -> {
-            String text = e.getValue().trim().toLowerCase(java.util.Locale.ROOT);
-            filtering[0] = true;
-            grid.setItems(ALTERNATES.stream().filter(a -> text.isEmpty() || matches(a, text)).toList());
-            grid.getListDataView().getItems().filter(a -> picked.contains(a.key())).forEach(grid::select);
-            filtering[0] = false;
-        });
-
-        Dialog dialog = new Dialog();
-        dialog.setHeaderTitle("Alternate recipes");
-        dialog.add(new Div(search, grid));
-        Button done = new Button("Done", ev -> {
-            state.getSettings().setSelectedAltRecipes(new java.util.TreeSet<>(picked));
+        AlternatesPicker.open(state.getSettings().getSelectedAltRecipes(), picked -> {
+            state.getSettings().setSelectedAltRecipes(picked);
             state.dataChanged();
             updatePickButton();
-            dialog.close();
         });
-        done.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
-        Button all = new Button("All", ev -> {
-            ALTERNATES.forEach(a -> picked.add(a.key()));
-            grid.asMultiSelect().select(grid.getListDataView().getItems().toList());
-            updateCount.run();
-        });
-        Button none = new Button("None", ev -> {
-            picked.clear();
-            grid.deselectAll();
-            updateCount.run();
-        });
-        all.addThemeVariants(ButtonVariant.LUMO_TERTIARY);
-        none.addThemeVariants(ButtonVariant.LUMO_TERTIARY);
-        count.addClassName("pl-dialog-count");
-        dialog.getFooter().add(count, all, none, new Button("Cancel", ev -> dialog.close()), done);
-        dialog.open();
-        search.focus();
-    }
-
-    private static boolean matches(AltEntry entry, String text) {
-        if (entry.recipe().getRecipe().name().toLowerCase(java.util.Locale.ROOT).contains(text)
-                || entry.machine().getMachine().getName().toLowerCase(java.util.Locale.ROOT).contains(text)) {
-            return true;
-        }
-        return java.util.stream.Stream.concat(entry.recipe().getRecipe().inputs().stream(), entry.recipe().getRecipe().outputs().stream())
-                .anyMatch(t -> t.resource().getDisplayName().toLowerCase(java.util.Locale.ROOT).contains(text));
     }
 
 }

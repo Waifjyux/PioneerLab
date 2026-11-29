@@ -289,7 +289,11 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
         String name = factory.getName();
         // the world may have been replaced while the dialog was open (Plan together, undo): the factory is looked up
         // again when the plan is built
-        new AutoSetupDialog(factory, state.getSettings(), plan -> {
+        // the picked alternates belong to the world (live settings, the world may have been replaced meanwhile)
+        new AutoSetupDialog(factory, state.getSettings(), picked -> {
+            state.getSettings().setSelectedAltRecipes(new java.util.TreeSet<>(picked));
+            state.dataChanged();
+        }, plan -> {
             List<Factory> factories = state.getSave().getFactories();
             if (factoryIndex >= factories.size() || !java.util.Objects.equals(factories.get(factoryIndex).getName(), name)) {
                 Notifications.error("The factory was changed or removed in the meantime, open Auto setup again");
