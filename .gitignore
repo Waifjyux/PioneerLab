@@ -36,6 +36,7 @@ build/
 ### Claude ###
 CLAUDE.md
 .claude/
+.mcp.json
 
 ### Vaadin (generated) ###
 src/main/frontend/generated/
