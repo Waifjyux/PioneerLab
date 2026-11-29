@@ -27,9 +27,14 @@ an optimizing planner like Satisfactory Tools is probably the better fit.
 - **Connect first, the recipe follows** – link a miner to a smelter and it picks Iron Ingot by itself.
 - **One click for the right numbers** – Auto balance sets the number of machines (and the exact clock speed),
   Auto setup builds a whole chain like "40 Modular Frames per minute".
+- **Plan together** – start a session, send the link and a password to your friends and build the same world at
+  the same time. Every change shows up for everybody right away, with the name of who made it floating at the
+  machine.
 - **Factories together** – send what one factory has left to another one, see it all in the overview table.
+- **Select several machines** – Ctrl + click or Ctrl + drag, then move, delete or duplicate them (Ctrl + D).
 - **The details are there** – overclocking, Somersloops, alternate recipes, game settings, power for every factory.
-- **Save as a file**, undo / redo, light and dark mode.
+- **Save as a file**, undo / redo, light and dark mode, drawn icons or the game's own pictures, an example world
+  to look around in.
 
 All game data (items, fluids, 276 recipes, machines, power values, extraction rates, generator fuels) is from
 Satisfactory 1.2 and checked against the game's own `CommunityResources/Docs/en-US.json`.
@@ -47,11 +52,12 @@ Then open http://localhost:8080. Two example worlds to try out are in `src/test/
 `example.json` (small) and `example-world.json` (bigger, with linked factories and power). Load them via
 **World → Load** (upload the file or paste the text).
 
-To host it yourself on a server (Docker + automatic HTTPS), see [DEPLOY.md](DEPLOY.md).
+Plan together sessions are stored as json files in `./sessions` (`pioneerlab.sessions.dir`). To host it yourself on
+a server (Docker + automatic HTTPS), see [DEPLOY.md](DEPLOY.md).
 
 ## Roadmap
 
-- [ ] shared sessions (plan together with a link)
+- [x] shared sessions (plan together with a link)
 - [ ] belt / pipe tier per connection with a warning when it is too slow
 - [ ] splitters, mergers and storage as buffers
 - [ ] transport type between factories (belt, train, truck, drone)
@@ -77,7 +83,8 @@ and how it should work, and I review and test the results.
 - **generating and populating the game data** – recipes, machine stats, power values, fuels and extraction rates,
   generated from community data and the game's Docs file and checked against the Docs with scripts and tests
 - the **ui specific backend parts** that go beyond the core backend and only exist for the editor: connection
-  handling, machines without a recipe, auto balance, belt / pipe tiers and the alternate recipe settings
+  handling, machines without a recipe, auto balance, belt / pipe tiers, the alternate recipe settings and the
+  Plan together sessions
 - most of the tests
 
 If you find a wrong value or a bug, please [open an issue](https://github.com/Waifjyux/PioneerLab/issues/new/choose) and attach your save file

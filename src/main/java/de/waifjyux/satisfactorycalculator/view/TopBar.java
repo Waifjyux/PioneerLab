@@ -19,11 +19,14 @@ import de.waifjyux.satisfactorycalculator.backend.ui.Factory;
 import de.waifjyux.satisfactorycalculator.backend.ui.FactorySave;
 import de.waifjyux.satisfactorycalculator.backend.ui.GameSettings;
 import de.waifjyux.satisfactorycalculator.backend.resource.Resource;
+import de.waifjyux.satisfactorycalculator.backend.session.PlanSession;
+import de.waifjyux.satisfactorycalculator.backend.session.PlanSessions;
 
 /**
  * Bar at the top: logo, world name, a few stats of the whole world (power, factories, buildings) and the settings
  * button: a small menu in the corner with light / dark and the icon style (drawn icons or the game's pictures), both
- * remembered in the browser (localStorage pl-theme / pl-icons).
+ * remembered in the browser (localStorage pl-theme / pl-icons). "Plan together" opens host / join, in a session it
+ * shows who is in it.
  */
 class TopBar extends Div {
 
@@ -55,8 +58,10 @@ class TopBar extends Div {
     private final Button undo = new Button(VaadinIcon.ROTATE_LEFT.create());
     private final Button redo = new Button(VaadinIcon.ROTATE_RIGHT.create());
     private boolean light;
+    private final Button plan = new Button("Plan together", VaadinIcon.USERS.create());
+    private final Div members = new Div();
 
-    TopBar(CalculatorState state) {
+    TopBar(CalculatorState state, PlanSessions sessions) {
         this.state = state;
         addClassName("pl-topbar");
 
@@ -109,7 +114,20 @@ class TopBar extends Div {
 
         maintenance.addClassName("pl-maintenance");
         maintenance.setVisible(false);
-        Div actions = new Div(maintenance, undo, redo, separator(), version, help, settingsButton, github);
+
+        plan.addThemeVariants(ButtonVariant.LUMO_SMALL);
+        plan.addClassName("pl-plan-button");
+        plan.getElement().getClassList().set("pl-plan-active", state.isPlanTogether());
+        plan.setTooltipText(state.isPlanTogether() ? "Session link, who is here, leave"
+                : "Plan one world together with friends, live");
+        plan.addClickListener(e -> new PlanTogetherDialog(state, sessions).open());
+        members.addClassName("pl-topbar-members");
+        if (state.isPlanTogether()) {
+            state.addPresenceListener(this, this::updateMembers);
+            updateMembers();
+        }
+        undo.setTooltipText(state.isPlanTogether() ? "Undo the last change of anybody (Ctrl+Z)" : "Undo (Ctrl+Z)");
+        Div actions = new Div(maintenance, members, plan, undo, redo, separator(), version, help, settingsButton, github);
         actions.addClassName("pl-topbar-actions");
 
         add(brand, stats, actions, settingsMenu);
@@ -270,6 +288,22 @@ class TopBar extends Div {
         gameChoice.getElement().getClassList().set("pl-seg-active", state.isGamePictures());
     }
 
+    // the pioneers in the session as colored dots (own one first)
+    private void updateMembers() {
+        members.removeAll();
+        PlanSession session = state.getPlan();
+        java.util.List<PlanSession.Member> list = new java.util.ArrayList<>(session.getMembers());
+        list.sort(java.util.Comparator.comparing(m -> m != state.getMember()));
+        for (PlanSession.Member m : list) {
+            Span dot = new Span(PlanTogetherDialog.initials(m.getName()));
+            dot.addClassName("pl-member-dot");
+            dot.getStyle().set("background", m.getColor());
+            dot.getElement().setAttribute("title", m.getName() + (m == state.getMember() ? " (you)" : ""));
+            members.add(dot);
+        }
+        plan.setText("Session");
+    }
+
     private void update() {
         undo.setEnabled(state.canUndo());
         redo.setEnabled(state.canRedo());
@@ -311,6 +345,8 @@ class TopBar extends Div {
         name.addClassName("pl-topbar-label");
         Div stat = new Div(icon.create(), name, value);
         stat.addClassName("pl-topbar-stat");
+        // the label is hidden on narrow screens, the tooltip still says what it is
+        stat.getElement().setAttribute("title", label);
         return stat;
     }
 

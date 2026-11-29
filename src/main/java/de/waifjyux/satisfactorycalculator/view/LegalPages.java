@@ -71,6 +71,14 @@ final class LegalPages {
                     + "shared and deleted 10 minutes after you leave the site. Save it yourself with World → Save (as a file or text). "
                     + "Legal basis: Art. 6 (1) (f) GDPR and § 25 (2) TDDDG (necessary for the service you asked for)."));
 
+            page.add(new H2("Plan together"));
+            page.add(new Paragraph("Only if you start or join a \"Plan together\" session: the world of the session, its "
+                    + "password (as plain text, so do not use a real password) and the time of the last visit are "
+                    + "stored as a file on this server, so everybody with the link and the password can work on it. "
+                    + "The names you type in are only shown to the others while you are in the session and are not "
+                    + "stored in the file. A session is deleted when nobody opened it for 14 days. "
+                    + "Legal basis: Art. 6 (1) (b) GDPR (the service you asked for)."));
+
             page.add(new H2("In your browser"));
             page.add(new Paragraph("Light / dark mode and whether you have seen the help are stored in the local storage "
                     + "of your browser. They never leave your device and can be deleted in the browser settings "
@@ -82,7 +90,7 @@ final class LegalPages {
             page.add(new H2("Your rights"));
             page.add(new Paragraph("You have the right to access, correction, deletion and restriction of your data, to "
                     + "object to the processing (Art. 15–18, 21 GDPR) and to complain to a data protection supervisory "
-                    + "authority. As nothing is stored beyond the logs above, there is usually nothing to hand out."));
+                    + "authority. Apart from the logs above and Plan together sessions (which contain no names), nothing is stored, so there is usually nothing to hand out."));
             add(page);
         }
     }

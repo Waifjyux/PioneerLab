@@ -138,8 +138,10 @@ class WorldPanel extends Div {
         load.setWidthFull();
 
         Button newSave = new Button("New world", VaadinIcon.FILE_ADD.create(), e -> ConfirmDialogs.confirm(
-                "Start a new world?", "Everything that is not saved (copied) is lost.", "New world",
-                () -> state.setSave(new FactorySave("My save"))));
+                "Start a new world?", state.isPlanTogether()
+                        ? "The world is emptied for everybody in the session (Undo brings it back)."
+                        : "Everything that is not saved (copied) is lost.", "New world",
+                () -> state.setSave(new FactorySave(state.isPlanTogether() ? state.getSave().getName() : "My save"))));
         newSave.addThemeVariants(ButtonVariant.LUMO_TERTIARY);
         newSave.setWidthFull();
 

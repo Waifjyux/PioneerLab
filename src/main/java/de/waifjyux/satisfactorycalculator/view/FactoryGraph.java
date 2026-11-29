@@ -59,9 +59,13 @@ public class FactoryGraph extends ReactAdapterComponent implements HasSize {
     public record PaletteEntry(String type, String name, String category) {
     }
 
+    // Plan together: somebody else changed this node (machine / factory id) just now, key = unique per change
+    public record Mark(String id, String key, String name, String color) {
+    }
+
     public record Model(List<FactoryBox> factories, List<MachineNode> machines, List<Edge> edges,
                         List<PaletteEntry> palette, List<String> images, List<String> fluids,
-                        long version) {
+                        List<Mark> marks, long version) {
     }
 
     // ---------- Events from the client ----------
@@ -104,7 +108,7 @@ public class FactoryGraph extends ReactAdapterComponent implements HasSize {
     }
 
     public FactoryGraph() {
-        setState("model", new Model(List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), 0));
+        setState("model", new Model(List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), 0));
         getElement().getStyle().set("display", "block");
     }
 

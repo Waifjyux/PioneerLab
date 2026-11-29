@@ -879,3 +879,159 @@ html.pl-light[theme] {
 vaadin-popover.pl-settings-popover {
     --lumo-base-color: var(--pl-panel);
 }
+
+/* ---------- Plan together ---------- */
+
+.pl-plan-button.pl-plan-active {
+    background: var(--lumo-primary-color-10pct);
+    color: var(--lumo-primary-text-color);
+}
+
+.pl-topbar-members {
+    display: flex;
+    align-items: center;
+}
+
+.pl-member-dot {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 24px;
+    height: 24px;
+    padding: 0 3px;
+    box-sizing: border-box;
+    border-radius: 12px;
+    color: #1a1d22;
+    font-size: 11px;
+    font-weight: 800;
+    border: 2px solid var(--pl-bg);
+}
+
+.pl-topbar-members .pl-member-dot + .pl-member-dot {
+    margin-left: -6px;
+}
+
+.pl-member {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0 10px 6px 0;
+    font-size: var(--lumo-font-size-s);
+}
+
+.pl-plan-form {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.pl-plan-warning {
+    display: flex;
+    gap: 8px;
+    align-items: flex-start;
+    padding: 8px 10px;
+    border-radius: 6px;
+    background: rgba(242, 196, 58, 0.12);
+    color: var(--pl-warn, #f2c43a);
+    font-size: var(--lumo-font-size-s);
+}
+
+.pl-plan-warning vaadin-icon {
+    flex-shrink: 0;
+    width: 16px;
+    height: 16px;
+    margin-top: 2px;
+}
+
+.pl-plan-link {
+    display: flex;
+    gap: 6px;
+    align-items: flex-end;
+}
+
+.pl-plan-link vaadin-text-field {
+    flex: 1;
+}
+
+.pl-plan-members {
+    display: flex;
+    flex-wrap: wrap;
+    margin-top: 4px;
+}
+
+.pl-login {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 100%;
+    padding: 16px;
+    box-sizing: border-box;
+    background: var(--pl-bg);
+    color: var(--pl-text);
+}
+
+.pl-login-card {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    width: 100%;
+    max-width: 380px;
+    padding: 28px;
+    border-radius: 12px;
+    background: var(--pl-panel);
+    box-shadow: 0 8px 30px var(--pl-shadow, rgba(0, 0, 0, 0.4));
+}
+
+.pl-login-card h2 {
+    margin: 4px 0 0;
+}
+
+.pl-login-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    align-self: flex-start;
+    padding: 3px 10px;
+    border-radius: 12px;
+    background: var(--lumo-primary-color-10pct);
+    color: var(--lumo-primary-text-color);
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.pl-login-badge vaadin-icon {
+    width: 14px;
+    height: 14px;
+}
+
+.pl-login-text,
+.pl-login-members {
+    margin: 0 0 6px;
+    color: var(--lumo-secondary-text-color);
+    font-size: var(--lumo-font-size-s);
+}
+
+.pl-login-members {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+}
+
+.pl-login-members .pl-member {
+    margin: 0;
+}
+
+.pl-login-home {
+    align-self: center;
+    margin-top: 6px;
+    font-size: var(--lumo-font-size-s);
+}
+
+/* in a session the member dots need room too: the stat labels go earlier (icon + value stay, label as tooltip) */
+@media (max-width: 1650px) {
+    .pl-plan-mode .pl-topbar-label {
+        display: none;
+    }
+}

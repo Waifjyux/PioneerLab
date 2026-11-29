@@ -84,6 +84,8 @@ class HelpDialog extends Dialog {
         example.setTooltipText("A small finished world: iron, copper, concrete, coal and biomass power");
         Button ok = new Button("Let's build", e -> close());
         ok.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
+        // in a Plan together session the example would replace the world of everybody
+        example.setVisible(!state.isPlanTogether());
         getFooter().add(links, example, ok);
     }
 

@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import {
     Background,
     BackgroundVariant,
@@ -77,7 +77,25 @@ type ModelEdge = {
     transport: TransportRow[]; selected: boolean; problem: boolean;
 };
 type PaletteEntry = { type: string; name: string; category: string };
-type Model = { factories: Omit<FactoryData, 'empty'>[]; machines: MachineData[]; edges: ModelEdge[]; palette: PaletteEntry[]; images: string[]; fluids: string[]; version: number };
+// Plan together: somebody else changed this node just now (key = unique per change)
+type Mark = { id: string; key: string; name: string; color: string };
+type Model = { factories: Omit<FactoryData, 'empty'>[]; machines: MachineData[]; edges: ModelEdge[]; palette: PaletteEntry[]; images: string[]; fluids: string[]; marks: Mark[]; version: number };
+
+// node id -> who changed it a moment ago (the name floats above the node for a moment, same time as the css animation)
+const MARK_MS = 2200;
+const MarksContext = createContext<Map<string, Mark>>(new Map());
+
+function RemoteMark({ nodeId }: { nodeId: string }) {
+    const mark = useContext(MarksContext).get(nodeId);
+    if (!mark) {
+        return null;
+    }
+    return (
+        <div key={mark.key} className="pl-remote-mark" style={{ '--pl-mark': mark.color } as CSSProperties}>
+            {mark.name}
+        </div>
+    );
+}
 
 type FactoryFlowNode = Node<FactoryData, 'factory'>;
 type MachineFlowNode = Node<MachineData, 'machine'>;
@@ -164,6 +182,7 @@ function FactoryNode({ id, data }: NodeProps<FactoryFlowNode>) {
     useEffect(() => updateNodeInternals(id), [id, ports, updateNodeInternals]);
     return (
         <div className={`pl-factory ${data.selected ? 'pl-selected' : ''}`} style={{ width: data.width, height: data.height }}>
+            <RemoteMark nodeId={id} />
             {data.imports.length > 0 && (
                 <div className="pl-factory-ports pl-factory-in" title="Needs from other factories">
                     {data.imports.map((p) => <FactoryPortChip key={p.resource} port={p} side="target" nodeId={id} />)}
@@ -234,6 +253,7 @@ function MachineNode({ id, data, selected }: NodeProps<MachineFlowNode>) {
     return (
         <div className="pl-cell" style={{ width: CELL_WIDTH, height: CELL_HEIGHT }}>
             <div className={`pl-machine ${selected ? 'pl-selected' : ''} ${data.problem ? 'pl-problem' : ''}`}>
+                <RemoteMark nodeId={id} />
                 <div className={`pl-ports pl-ports-in ${inCount > 2 ? 'pl-compact' : ''}`}>
                     {data.inputs.map((p) => <PortChip key={p.resource} port={p} side="target" nodeId={id} />)}
                     {data.acceptsAnyItem && <FreeChip nodeId={id} side="target" accepted="items" label="Any item"
@@ -637,8 +657,15 @@ function Graph({ model, events }: { model: Model; events: Events }) {
     const [dragging, setDragging] = useState<Dragging>(null);
     nodesRef.current = nodes;
 
-    // The server model is the truth, local state only keeps positions while dragging
-    useEffect(() => setNodes(toNodes(model)), [model]);
+    // The server model is the truth, local state only keeps positions while dragging. A model that comes in during a
+    // drag (Plan together: somebody else changed something) waits until the drag ends, otherwise the dragged machine
+    // would jump back; the drop sends the move and the answer brings the newest model anyway
+    const nodeDrag = useRef(false);
+    useEffect(() => {
+        if (!nodeDrag.current) {
+            setNodes(toNodes(model));
+        }
+    }, [model]);
     // the server asks to show everything (e.g. after loading the example world)
     useEffect(() => {
         const fit = () => flow.fitView({ padding: 0.08, duration: 400 });
@@ -650,6 +677,33 @@ function Graph({ model, events }: { model: Model; events: Events }) {
     const images = useMemo(() => new Set(model.images), [model.images]);
 
     const fluids = useMemo(() => new Set(model.fluids), [model.fluids]);
+
+    // floating names of the others: every mark is shown once for 4 seconds (the server repeats recent marks in
+    // every model, the key keeps them from starting again)
+    const [marks, setMarks] = useState<Map<string, Mark>>(new Map());
+    const seenMarks = useRef(new Set<string>());
+    useEffect(() => {
+        const fresh = (model.marks ?? []).filter((m) => !seenMarks.current.has(m.key));
+        if (fresh.length === 0) {
+            return;
+        }
+        fresh.forEach((m) => seenMarks.current.add(m.key));
+        setMarks((old) => {
+            const next = new Map(old);
+            fresh.forEach((m) => next.set(m.id, m));
+            return next;
+        });
+        // not cleared when the next model comes (the server sends recent marks again), only when the graph goes
+        setTimeout(() => setMarks((old) => {
+            const next = new Map(old);
+            fresh.forEach((m) => {
+                if (next.get(m.id)?.key === m.key) {
+                    next.delete(m.id);
+                }
+            });
+            return next;
+        }), MARK_MS);
+    }, [model.marks]);
     const machinesById = useMemo(() => new Map(model.machines.map((m) => [`m:${m.factory}:${m.id}`, m])), [model]);
 
     // belt tracks: every belt reports its ends (layout effect, so the second render happens before the paint)
@@ -713,7 +767,12 @@ function Graph({ model, events }: { model: Model; events: Events }) {
         });
     }, []);
 
+    const onNodeDragStart = useCallback(() => {
+        nodeDrag.current = true;
+    }, []);
+
     const onNodeDragStop = useCallback((_: unknown, __: unknown, dragged: FlowNode[]) => {
+        nodeDrag.current = false;
         const current = nodesRef.current;
         const moved = new Map<string, Position2>();
         for (const d of dragged) {
@@ -928,6 +987,7 @@ function Graph({ model, events }: { model: Model; events: Events }) {
 
     return (
         <ImagesContext.Provider value={images}>
+        <MarksContext.Provider value={marks}>
         <DraggingContext.Provider value={dragging}>
         <BeltLanesContext.Provider value={beltLanes}>
             <div className="pl-graph" ref={wrapper} tabIndex={0}
@@ -947,6 +1007,7 @@ function Graph({ model, events }: { model: Model; events: Events }) {
                     elevateNodesOnSelect={false}
                     elevateEdgesOnSelect={false}
                     onNodesChange={onNodesChange}
+                    onNodeDragStart={onNodeDragStart}
                     onNodeDragStop={onNodeDragStop}
                     onNodeClick={(e, n) => events.onSelect({ id: n.id, add: e.ctrlKey || e.metaKey })}
                     onEdgeClick={(_, e) => events.onSelect({ id: e.id, add: false })}
@@ -985,6 +1046,7 @@ function Graph({ model, events }: { model: Model; events: Events }) {
             <Palette palette={model.palette} onNewFactory={newFactory} />
         </BeltLanesContext.Provider>
         </DraggingContext.Provider>
+        </MarksContext.Provider>
         </ImagesContext.Provider>
     );
 }

@@ -18,7 +18,7 @@ services:
       # heap = 75 % of the container memory below; VisitorGuard lets ~1 visitor per 8 MB in
       JAVA_OPTS: "-XX:MaxRAMPercentage=75 -XX:+ExitOnOutOfMemoryError -Duser.timezone=${TZ:-Europe/Berlin}"
     volumes:
-      # maintenance.txt goes here (see DEPLOY.md)
+      # maintenance.txt and the Plan together sessions (data/sessions, owned by uid 10001) go here (see DEPLOY.md)
       - ./data:/data
     # leaves ~1 GB of a 4 GB server for the system and Caddy
     mem_limit: 3g

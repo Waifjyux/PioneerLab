@@ -106,7 +106,10 @@ class SelectionBar extends Div {
         name.setValue(factory.getName() == null ? "" : factory.getName());
         name.setValueChangeMode(ValueChangeMode.LAZY);
         name.addValueChangeListener(e -> {
-            factory.setName(e.getValue());
+            if (!e.isFromClient()) {
+                return;
+            }
+            state.getFactory().setName(e.getValue());
             state.dataChanged();
         });
         name.setWidth("260px");
@@ -120,7 +123,7 @@ class SelectionBar extends Div {
         } else {
             // nothing goes to the factory ports by itself, only when asked for
             Button ports = new Button("Connect to ports", VaadinIcon.CONNECT.create(), e -> {
-                int changed = factory.connectPorts(state.getSettings());
+                int changed = state.getFactory().connectPorts(state.getSettings());
                 Notifications.info(changed == 0 ? "Nothing is missing or left over"
                         : changed + " belt" + (changed > 1 ? "s" : "") + " to the factory ports");
                 state.dataChanged();
@@ -131,7 +134,7 @@ class SelectionBar extends Div {
             add(ports);
             if (factory.hasPorts()) {
                 Button remove = new Button("Remove ports", VaadinIcon.UNLINK.create(), e -> {
-                    int removed = factory.removePorts();
+                    int removed = state.getFactory().removePorts();
                     Notifications.info(removed + " port belt" + (removed > 1 ? "s" : "") + " removed");
                     state.dataChanged();
                 });
@@ -209,8 +212,7 @@ class SelectionBar extends Div {
             add(count);
         }
         add(hint, duplicateButton(), deleteButton(() -> {
-            Factory factory = state.getFactory();
-            machines.forEach(m -> factory.removeMachine(m.getId()));
+            machines.forEach(m -> state.getFactory().removeMachine(m.getId()));
             state.dataChanged();
         }));
     }
@@ -252,9 +254,12 @@ class SelectionBar extends Div {
         }
         recipe.setValue(machine.getRecipe());
         recipe.addValueChangeListener(e -> {
-            machine.setRecipe(e.getValue());
-            removedConnectionsNotice(factory.removeInvalidConnections());
-            factory.fitConnections(machine.getId(), state.getSettings());
+            if (!e.isFromClient()) {
+                return;
+            }
+            live(machine).setRecipe(e.getValue());
+            removedConnectionsNotice(state.getFactory().removeInvalidConnections());
+            state.getFactory().fitConnections(machine.getId(), state.getSettings());
             state.dataChanged();
         });
         return recipe;
@@ -299,9 +304,12 @@ class SelectionBar extends Div {
         resource.setWidth("200px");
         resource.setValue(machine.getExtractedResource());
         resource.addValueChangeListener(e -> {
-            machine.setExtractedResource(e.getValue());
-            removedConnectionsNotice(factory.removeInvalidConnections());
-            factory.fitConnections(machine.getId(), state.getSettings());
+            if (!e.isFromClient()) {
+                return;
+            }
+            live(machine).setExtractedResource(e.getValue());
+            removedConnectionsNotice(state.getFactory().removeInvalidConnections());
+            state.getFactory().fitConnections(machine.getId(), state.getSettings());
             state.dataChanged();
         });
         return resource;
@@ -315,7 +323,10 @@ class SelectionBar extends Div {
         quality.setWidth("120px");
         quality.setValue(machine.getNodeQuality());
         quality.addValueChangeListener(e -> {
-            machine.setNodeQuality(e.getValue());
+            if (!e.isFromClient()) {
+                return;
+            }
+            live(machine).setNodeQuality(e.getValue());
             state.dataChanged();
         });
         return quality;
@@ -336,10 +347,10 @@ class SelectionBar extends Div {
             Double value = e.getValue();
             if (value == null || value < clock.getMin() || value > clock.getMax()) {
                 Notifications.error("Clock speed must be between 1 and 250 %");
-                clock.setValue(clockPercent(machine));
+                clock.setValue(clockPercent(live(machine)));
                 return;
             }
-            machine.setClockSpeed((float) (value / 100));
+            live(machine).setClockSpeed((float) (value / 100));
             state.dataChanged();
         });
         return clock;
@@ -362,10 +373,10 @@ class SelectionBar extends Div {
             Integer value = e.getValue();
             if (value == null || value < 0 || value > slots) {
                 Notifications.error("This machine has " + slots + " somersloop slots");
-                sloops.setValue(machine.getSomersloops());
+                sloops.setValue(live(machine).getSomersloops());
                 return;
             }
-            machine.setSomersloops(value);
+            live(machine).setSomersloops(value);
             state.dataChanged();
         });
         return sloops;
@@ -379,8 +390,8 @@ class SelectionBar extends Div {
         ContextMenu menu = new ContextMenu(auto);
         menu.setOpenOnClick(true);
         balanceItems = List.of(
-                menu.addItem("Machines + adjust clock speed", e -> balance(machine, quantity, clock, true)).getElement(),
-                menu.addItem("Machines (keep clock speed)", e -> balance(machine, quantity, clock, false)).getElement());
+                menu.addItem("Machines + adjust clock speed", e -> balance(live(machine), quantity, clock, true)).getElement(),
+                menu.addItem("Machines (keep clock speed)", e -> balance(live(machine), quantity, clock, false)).getElement());
         balanceAuto = auto;
         balanceMachine = machine;
         updateBalanceHint();
@@ -394,9 +405,11 @@ class SelectionBar extends Div {
     // Tooltip of "Auto" = what it balances from; the graph highlights those machines while the mouse is on the button
     // or the menu (data-pl-highlight, handled in factory-graph.tsx). Updated after every change.
     private void updateBalanceHint() {
-        if (balanceAuto == null || balanceMachine != state.getSelectedMachine()) {
+        if (balanceAuto == null || state.getSelectedMachine() == null
+                || balanceMachine.getId() != state.getSelectedMachine().getId()) {
             return;
         }
+        balanceMachine = state.getSelectedMachine();
         String tip;
         String highlight = "";
         try {
@@ -460,13 +473,20 @@ class SelectionBar extends Div {
             Integer value = e.getValue();
             if (value == null || value < 1) {
                 Notifications.error("At least 1 machine");
-                quantity.setValue(machine.getQuantity());
+                quantity.setValue(live(machine).getQuantity());
                 return;
             }
-            machine.setQuantity(value);
+            live(machine).setQuantity(value);
             state.dataChanged();
         });
         return quantity;
+    }
+
+    // the machine as it is in the world now: in Plan together the world is loaded again when somebody else changes
+    // something, the bar is only built again when this machine changed (so typing is not interrupted)
+    private FactoryMachine live(FactoryMachine machine) {
+        FactoryMachine selected = state.getSelectedMachine();
+        return selected != null && selected.getId() == machine.getId() ? selected : machine;
     }
 
     private static void removedConnectionsNotice(int removed) {
@@ -532,18 +552,18 @@ class SelectionBar extends Div {
                 return;
             }
             // the other belts of the same output share what is left, more than produced is allowed (shown red)
-            state.replaceSelectedConnection(factory.changeConnectionAmount(current, value.floatValue(), state.getSettings()));
+            state.replaceSelectedConnection(state.getFactory().changeConnectionAmount(current, value.floatValue(), state.getSettings()));
             state.dataChanged();
         });
 
         Button max = new Button("Max", e -> {
             Connection current = state.getSelectedConnection();
-            float best = maxAmount(factory, current);
+            float best = maxAmount(state.getFactory(), current);
             if (best <= 0.0001f) {
                 Notifications.error("There is nothing left to send, all of it already goes to other machines");
                 return;
             }
-            state.replaceSelectedConnection(factory.setConnectionAmount(current, best));
+            state.replaceSelectedConnection(state.getFactory().setConnectionAmount(current, best));
             amount.setValue(round(best));
             state.dataChanged();
         });
@@ -551,7 +571,7 @@ class SelectionBar extends Div {
         max.addThemeVariants(ButtonVariant.LUMO_TERTIARY);
 
         add(title(resource.getDisplayName()), amount, max, deleteButton(() -> {
-            factory.disconnect(state.getSelectedConnection());
+            state.getFactory().disconnect(state.getSelectedConnection());
             state.dataChanged();
         }), transportOverview);
         updateTransport();
@@ -583,18 +603,18 @@ class SelectionBar extends Div {
                 return;
             }
             // more than left / needed is allowed (shown as a hint)
-            state.replaceSelectedLink(save.setLinkAmount(current, value.floatValue()));
+            state.replaceSelectedLink(state.getSave().setLinkAmount(current, value.floatValue()));
             state.dataChanged();
         });
 
         Button max = new Button("Max", e -> {
             FactoryLink current = state.getSelectedLink();
-            float best = current.amountPerMinute() + save.getLeft(current.fromFactory(), resource);
+            float best = current.amountPerMinute() + state.getSave().getLeft(current.fromFactory(), resource);
             if (best <= 0.0001f) {
                 Notifications.error("There is nothing left to send");
                 return;
             }
-            state.replaceSelectedLink(save.setLinkAmount(current, best));
+            state.replaceSelectedLink(state.getSave().setLinkAmount(current, best));
             amount.setValue(round(best));
             state.dataChanged();
         });
@@ -602,7 +622,7 @@ class SelectionBar extends Div {
         max.addThemeVariants(ButtonVariant.LUMO_TERTIARY);
 
         add(title(resource.getDisplayName()), route, amount, max, deleteButton(() -> {
-            save.unlink(state.getSelectedLink());
+            state.getSave().unlink(state.getSelectedLink());
             state.dataChanged();
         }), transportOverview);
         updateTransport();

@@ -9,6 +9,8 @@ import de.waifjyux.satisfactorycalculator.backend.ui.GameSettings;
 import com.vaadin.flow.component.Component;
 import com.vaadin.flow.server.VaadinSession;
 import de.waifjyux.satisfactorycalculator.backend.ui.SaveLimits;
+import de.waifjyux.satisfactorycalculator.backend.session.PlanSession;
+import com.vaadin.flow.component.UI;
 import lombok.Getter;
 
 import java.util.ArrayDeque;
@@ -24,6 +26,10 @@ import java.util.function.Consumer;
  * in a factory or a link). Stored in the Vaadin session, so a reload keeps it; the session ends 10 minutes after the
  * last contact (server.servlet.session.timeout, an open tab keeps it alive). Components listen for changes.
  * Keeps an undo / redo history of json snapshots and puts the last state back when a change breaks the SaveLimits.
+ * <p>
+ * Plan together: a visitor has one state for the own world (forSession) and one per joined session (forPlan). In a
+ * session every change is published to the {@link PlanSession} (the others get it pushed), undo / redo is the history
+ * of the session (last change of anybody) and changes of the others come in through {@link #applyRemote}.
  */
 @Getter
 class CalculatorState {
@@ -50,8 +56,21 @@ class CalculatorState {
     // machines clicked in the factory of the selection, newest first (Auto balance follows the last clicked neighbour)
     private final List<Integer> recentMachines = new ArrayList<>();
     private Integer recentFactory;
-    // settings menu: official game pictures instead of the drawn icons (remembered in the browser, see TopBar)
-    private boolean gamePictures;
+    // Plan together (null for the own world): the session, this visitor in it, the version of the session shown
+    private PlanSession plan;
+    private PlanSession.Member member;
+    private long planVersion;
+    // what the others changed lately (shown as floating names on the grid for a few seconds), with the time
+    private final List<RemoteMark> remoteMarks = new ArrayList<>();
+    // the open views of this state (several tabs), changes of the others are put into their UIs
+    private final List<UI> uis = new java.util.concurrent.CopyOnWriteArrayList<>();
+    private final List<Runnable> presenceListeners = new ArrayList<>();
+
+    record RemoteMark(PlanSession.Mark mark, long version, long time) {
+    }
+
+    private static final String GAME_PICTURES = "pl-game-pictures";
+    private static final String PLAN_STATES = "pl-plan-states";
 
     CalculatorState() {
         setSave(new FactorySave("My save"));
@@ -68,13 +87,53 @@ class CalculatorState {
         return state;
     }
 
+    // the state of this visitor in a Plan together session, null if not logged in there yet (in this browser session)
+    @SuppressWarnings("unchecked")
+    static CalculatorState forPlan(String id) {
+        java.util.Map<String, CalculatorState> states =
+                (java.util.Map<String, CalculatorState>) VaadinSession.getCurrent().getAttribute(PLAN_STATES);
+        return states == null ? null : states.get(id);
+    }
+
+    // logs this visitor into the session with a name; the world of the session is loaded
+    @SuppressWarnings("unchecked")
+    static CalculatorState joinPlan(PlanSession plan, String name) {
+        VaadinSession session = VaadinSession.getCurrent();
+        java.util.Map<String, CalculatorState> states = (java.util.Map<String, CalculatorState>) session.getAttribute(PLAN_STATES);
+        if (states == null) {
+            states = new java.util.HashMap<>();
+            session.setAttribute(PLAN_STATES, states);
+        }
+        CalculatorState state = new CalculatorState();
+        state.plan = plan;
+        state.loadPlan();
+        state.member = plan.join(name, state.new RemoteListener());
+        states.put(plan.getId(), state);
+        return state;
+    }
+
     // ---------- Access ----------
 
+    // settings menu: official game pictures instead of the drawn icons (remembered in the browser, see TopBar);
+    // one choice for the whole browser session (own world and sessions)
+    static boolean gamePicturesOfSession() {
+        VaadinSession session = VaadinSession.getCurrent();
+        return session != null && Boolean.TRUE.equals(session.getAttribute(GAME_PICTURES));
+    }
+
+    boolean isGamePictures() {
+        return gamePicturesOfSession();
+    }
+
     void setGamePictures(boolean gamePictures) {
-        if (this.gamePictures != gamePictures) {
-            this.gamePictures = gamePictures;
+        if (isGamePictures() != gamePictures) {
+            VaadinSession.getCurrent().setAttribute(GAME_PICTURES, gamePictures);
             fire(Change.DISPLAY);
         }
+    }
+
+    boolean isPlanTogether() {
+        return plan != null;
     }
 
     GameSettings getSettings() {
@@ -116,8 +175,19 @@ class CalculatorState {
 
     // ---------- Changes ----------
 
-    // a new / loaded world starts a new history
+    // a new / loaded world starts a new history (in a session it is a change like every other, for everybody)
     void setSave(FactorySave save) {
+        if (plan != null) {
+            this.save = save;
+            clear();
+            String json = save.toJson();
+            if (!json.equals(current)) {
+                current = json;
+                planVersion = plan.publish(member, json);
+            }
+            fire(Change.SAVE);
+            return;
+        }
         this.save = save;
         undo.clear();
         redo.clear();
@@ -130,14 +200,18 @@ class CalculatorState {
     // ---------- Undo / redo ----------
 
     boolean canUndo() {
-        return !undo.isEmpty();
+        return plan != null ? plan.canUndo() : !undo.isEmpty();
     }
 
     boolean canRedo() {
-        return !redo.isEmpty();
+        return plan != null ? plan.canRedo() : !redo.isEmpty();
     }
 
+    // in a session: the last change of anybody (the result comes back through applyRemote)
     boolean undo() {
+        if (plan != null) {
+            return plan.undo(member);
+        }
         if (undo.isEmpty()) {
             return false;
         }
@@ -147,6 +221,9 @@ class CalculatorState {
     }
 
     boolean redo() {
+        if (plan != null) {
+            return plan.redo(member);
+        }
         if (redo.isEmpty()) {
             return false;
         }
@@ -162,10 +239,15 @@ class CalculatorState {
         fire(Change.SAVE);
     }
 
-    // remembers the state before a change (only if something really changed)
+    // remembers the state before a change (only if something really changed); in a session it goes to the others
     private void record() {
         String json = save.toJson();
         if (json.equals(current)) {
+            return;
+        }
+        if (plan != null) {
+            current = json;
+            planVersion = plan.publish(member, json);
             return;
         }
         undo.push(current);
@@ -318,6 +400,222 @@ class CalculatorState {
             return false;
         }
         return selectedConnection == null || factory.getConnections().contains(selectedConnection);
+    }
+
+    // ---------- Plan together ----------
+
+    // the world of the session as it is now
+    private void loadPlan() {
+        String json;
+        synchronized (plan) {
+            json = plan.getJson();
+            planVersion = plan.getVersion();
+        }
+        save = FactorySave.fromJson(json);
+        current = save.toJson();
+    }
+
+    // a view of this state was opened (tab, reload): it gets the changes of the others; a member that left (all
+    // tabs closed) comes back with the same name
+    void attachView(UI ui) {
+        uis.add(ui);
+        if (plan != null) {
+            plan.attach(member);
+            if (plan.getVersion() != planVersion) {
+                loadPlan();
+                clear();
+                fire(Change.SAVE);
+            }
+        }
+    }
+
+    void detachView(UI ui) {
+        uis.remove(ui);
+        if (plan != null) {
+            plan.detach(member);
+        }
+    }
+
+    // leaves the session for good in this browser session (the next visit of the link asks for name + password)
+    @SuppressWarnings("unchecked")
+    void leavePlan() {
+        if (plan == null) {
+            return;
+        }
+        plan.leave(member);
+        java.util.Map<String, CalculatorState> states =
+                (java.util.Map<String, CalculatorState>) VaadinSession.getCurrent().getAttribute(PLAN_STATES);
+        if (states != null) {
+            states.remove(plan.getId());
+        }
+    }
+
+    // somebody else changed the session (or undid something): the newest state of the session is shown (also when
+    // several changes came in at once), the names go to what was changed. Runs in the UI of this visitor.
+    // The selection bar is only built again when what it shows was changed (so typing in it is not interrupted), the
+    // world panel only when name / settings of the world changed
+    void applyRemote(List<PlanSession.Mark> marks, String notice) {
+        long now = System.currentTimeMillis();
+        remoteMarks.removeIf(m -> now - m.time() > MARK_MILLIS * 2);
+        if (plan.getVersion() != planVersion) {
+            Integer factory = selectedFactoryIndex;
+            Integer machine = selectedMachineId;
+            Set<Integer> machines = new LinkedHashSet<>(selectedMachineIds);
+            Connection connection = selectedConnection;
+            FactoryLink link = selectedLink;
+            String selectionBefore = selectionSnapshot();
+            String worldBefore = worldSnapshot();
+            loadPlan();
+            reselect(factory, machine, machines, connection, link);
+            marks.forEach(m -> remoteMarks.add(new RemoteMark(m, planVersion, now)));
+            if (!worldBefore.equals(worldSnapshot())) {
+                fire(Change.SAVE);
+            } else {
+                fire(Change.DATA);
+                if (!selectionBefore.equals(selectionSnapshot())) {
+                    fire(Change.SELECTION);
+                }
+            }
+        } else if (!marks.isEmpty()) {
+            marks.forEach(m -> remoteMarks.add(new RemoteMark(m, planVersion, now)));
+            fire(Change.DATA);
+        }
+        if (notice != null) {
+            // in every open tab of this visitor
+            for (UI ui : uis) {
+                try {
+                    ui.access(() -> Notifications.info(notice));
+                } catch (RuntimeException ex) {
+                    // tab closed
+                }
+            }
+        }
+    }
+
+    // how long the floating name of somebody else stays (the graph shows it a bit shorter)
+    static final long MARK_MILLIS = 2500;
+
+    // the floating names of the last seconds
+    List<RemoteMark> getRecentMarks() {
+        long now = System.currentTimeMillis();
+        return remoteMarks.stream().filter(m -> now - m.time() < MARK_MILLIS).toList();
+    }
+
+    private static final tools.jackson.databind.json.JsonMapper SNAPSHOT = tools.jackson.databind.json.JsonMapper.builder().build();
+
+    // name + settings of the world
+    private String worldSnapshot() {
+        return save.getName() + "|" + SNAPSHOT.writeValueAsString(save.getSettings());
+    }
+
+    // everything the selection bar shows for the selection (the thing itself + what is connected to it), "" = nothing
+    private String selectionSnapshot() {
+        if (selectedLink != null) {
+            return "L" + SNAPSHOT.writeValueAsString(selectedLink) + save.getLinks().size();
+        }
+        if (selectedFactoryIndex == null) {
+            return "";
+        }
+        Factory factory = getFactory();
+        List<Integer> ids = isMultiSelection() ? List.copyOf(selectedMachineIds)
+                : selectedMachineId != null ? List.of(selectedMachineId)
+                : selectedConnection != null ? java.util.stream.Stream.of(selectedConnection.fromMachineId(),
+                selectedConnection.toMachineId()).filter(id -> id != Factory.PORT).toList()
+                : List.of();
+        StringBuilder text = new StringBuilder(selectedFactoryIndex + "|" + factory.getName() + "|"
+                + SNAPSHOT.writeValueAsString(selectedConnection) + "|");
+        for (int id : ids) {
+            text.append(SNAPSHOT.writeValueAsString(factory.getMachine(id)));
+            factory.getConnections().stream().filter(c -> c.fromMachineId() == id || c.toMachineId() == id)
+                    .map(SNAPSHOT::writeValueAsString).sorted().forEach(text::append);
+        }
+        return text.toString();
+    }
+
+    // the browser session of a visitor ended: it leaves all its sessions (the names are free again)
+    @SuppressWarnings("unchecked")
+    static void sessionEnded(VaadinSession session) {
+        java.util.Map<String, CalculatorState> states =
+                (java.util.Map<String, CalculatorState>) session.getAttribute(PLAN_STATES);
+        if (states != null) {
+            states.values().forEach(s -> s.plan.leave(s.member));
+        }
+    }
+
+    // the session object this state works with is not the loaded one any more (or the member left): log in again
+    boolean isStale(PlanSession current) {
+        return plan != current || !plan.isMember(member);
+    }
+
+    // the selection stays when what was selected still exists in the new world
+    private void reselect(Integer factory, Integer machine, Set<Integer> machines, Connection connection, FactoryLink link) {
+        clear();
+        if (link != null) {
+            selectedLink = save.getLinks().stream().filter(l -> l.fromFactory() == link.fromFactory()
+                    && l.toFactory() == link.toFactory() && l.resource() == link.resource()).findFirst().orElse(null);
+            return;
+        }
+        if (factory == null || factory >= save.getFactories().size()) {
+            return;
+        }
+        Factory f = save.getFactories().get(factory);
+        java.util.function.IntPredicate exists = id -> f.getMachines().stream().anyMatch(m -> m.getId() == id);
+        if (machine != null) {
+            if (exists.test(machine)) {
+                selectedFactoryIndex = factory;
+                selectedMachineId = machine;
+            }
+        } else if (!machines.isEmpty()) {
+            List<Integer> left = machines.stream().filter(exists::test).toList();
+            if (left.size() == 1) {
+                selectedFactoryIndex = factory;
+                selectedMachineId = left.getFirst();
+            } else if (left.size() > 1) {
+                selectedFactoryIndex = factory;
+                selectedMachineIds.addAll(left);
+            }
+        } else if (connection != null) {
+            f.getConnections().stream().filter(c -> c.fromMachineId() == connection.fromMachineId()
+                            && c.toMachineId() == connection.toMachineId() && c.resource() == connection.resource())
+                    .findFirst().ifPresent(c -> {
+                        selectedFactoryIndex = factory;
+                        selectedConnection = c;
+                    });
+        } else {
+            selectedFactoryIndex = factory;
+        }
+    }
+
+    // TopBar: who is in the session (called in the UI)
+    void addPresenceListener(Component owner, Runnable listener) {
+        presenceListeners.add(listener);
+        owner.addDetachListener(e -> presenceListeners.remove(listener));
+    }
+
+    // the session tells this visitor about changes; they are put into one open UI of the visitor (its Vaadin session
+    // is locked there, so this never runs at the same time as a click of the visitor)
+    private final class RemoteListener implements PlanSession.Listener {
+        @Override
+        public void changed(long version, String author, List<PlanSession.Mark> marks, String notice) {
+            inUi(() -> applyRemote(marks, notice));
+        }
+
+        @Override
+        public void membersChanged() {
+            inUi(() -> List.copyOf(presenceListeners).forEach(Runnable::run));
+        }
+
+        private void inUi(Runnable task) {
+            UI ui = uis.isEmpty() ? null : uis.getLast();
+            if (ui == null) {
+                return; // no tab open: the world is loaded again when one is opened (attachView)
+            }
+            try {
+                ui.access(task::run);
+            } catch (RuntimeException ex) {
+                // the tab was just closed / the application stops
+            }
+        }
     }
 
     private void clear() {

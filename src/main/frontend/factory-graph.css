@@ -708,3 +708,50 @@ factory-graph {
     border: 1px dashed var(--pl-item);
     border-radius: 4px;
 }
+
+/* ---------- Plan together: name of who changed it, floats up above the machine / factory ---------- */
+
+.react-flow__node .pl-machine {
+    position: relative;
+}
+
+.pl-remote-mark {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: -14px;
+    width: max-content;
+    margin: 0 auto;
+    z-index: 5;
+    pointer-events: none;
+    padding: 2px 8px;
+    border-radius: 10px;
+    background: var(--pl-mark);
+    color: #1a1d22;
+    font-size: 12px;
+    font-weight: 800;
+    white-space: nowrap;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+    /* own layer, only transform + opacity change: smooth also while the grid is drawn again.
+       Rise = one ease-out curve over the whole time, fade = separate (no speed jumps between keyframes) */
+    will-change: transform, opacity;
+    backface-visibility: hidden;
+    animation: pl-mark-rise 2.2s cubic-bezier(0.22, 0.61, 0.36, 1) forwards,
+               pl-mark-fade 2.2s linear forwards;
+}
+
+.pl-factory > .pl-remote-mark {
+    top: -40px;
+}
+
+@keyframes pl-mark-rise {
+    from { transform: translate3d(0, 6px, 0); }
+    to { transform: translate3d(0, -16px, 0); }
+}
+
+@keyframes pl-mark-fade {
+    0% { opacity: 0; }
+    10% { opacity: 1; }
+    70% { opacity: 1; }
+    100% { opacity: 0; }
+}

@@ -60,6 +60,9 @@ advice, decide yourself. Without a name it says "private, non-commercial fan pro
 With a time, visitors see a yellow "!" with a countdown in the top bar from 2 hours before (and a warning 15 minutes
 before) telling them to copy their world. The new version is built right away while the old one keeps running and
 is switched on at that time. The worlds of visitors are only kept in memory, so they are gone after the switch.
+"Plan together" sessions are not lost: they are json files in `data/sessions/` (written every minute and when the app
+stops, deleted after 14 days without a visit). The app runs as uid 10001, `update.sh` gives that folder to it; on a
+manual setup run `mkdir -p data/sessions && chown -R 10001:10001 data/sessions` once.
 
 To only announce something without the script: write the time (server time zone) and a message into
 `data/maintenance.txt`. At that time the application stops (Docker starts it again). Delete the file to cancel.

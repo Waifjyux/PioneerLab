@@ -5,8 +5,16 @@ import com.vaadin.flow.component.html.H2;
 import com.vaadin.flow.component.html.Paragraph;
 import com.vaadin.flow.server.VaadinSession;
 import de.waifjyux.satisfactorycalculator.VisitorGuard;
+import com.vaadin.flow.component.AttachEvent;
+import com.vaadin.flow.component.DetachEvent;
+import com.vaadin.flow.router.BeforeEvent;
+import com.vaadin.flow.router.HasUrlParameter;
+import com.vaadin.flow.router.NotFoundException;
+import com.vaadin.flow.router.OptionalParameter;
 import com.vaadin.flow.router.PageTitle;
 import com.vaadin.flow.router.Route;
+import de.waifjyux.satisfactorycalculator.backend.session.PlanSession;
+import de.waifjyux.satisfactorycalculator.backend.session.PlanSessions;
 import de.waifjyux.satisfactorycalculator.backend.machine.MachineQualityPowerProduction;
 import de.waifjyux.satisfactorycalculator.backend.machine.MachineResourceExtraction;
 import de.waifjyux.satisfactorycalculator.backend.machine.Machines;
@@ -31,10 +39,11 @@ import java.util.Map;
 /**
  * The calculator: the whole screen is the grid. Machine palette on the left edge and world settings on the right
  * edge slide in on hover, the settings of the selected thing appear as a bar at the bottom.
+ * "/" = the own world of the visitor, "/{uuid}" = a Plan together session (name + password first, see PlanLogin).
  */
 @Route("")
 @PageTitle("PioneerLab")
-public class CalculatorView extends Div {
+public class CalculatorView extends Div implements HasUrlParameter<String> {
 
     private static final float EPSILON = 0.001f;
 
@@ -55,31 +64,109 @@ public class CalculatorView extends Div {
     private static final List<String> FLUIDS = Arrays.stream(Resource.values())
             .filter(Resource::isFluid).map(Resource::name).toList();
 
-    // per visitor, survives a reload of the page (null when the server is full, see VisitorGuard)
-    private final CalculatorState state;
+    // per visitor, survives a reload of the page (null when the server is full, see VisitorGuard, or before the
+    // login of a Plan together session)
+    private CalculatorState state;
+    private final PlanSessions sessions;
     private final FactoryGraph graph = new FactoryGraph();
     // counts up with every model, so the client also re-renders when nothing changed (e.g. an undone move)
     private long modelVersion;
+    private String shownParameter;
+    private boolean shown;
+    private boolean viewAttached;
 
-    public CalculatorView() {
+    public CalculatorView(PlanSessions sessions) {
+        this.sessions = sessions;
         setSizeFull();
         addClassName("pl-app");
-        // new visitors wait when the server is full, visitors that already work go on
-        if (VaadinSession.getCurrent().getAttribute(CalculatorState.class) == null && VisitorGuard.isFull()) {
-            state = null;
+    }
+
+    @Override
+    public void setParameter(BeforeEvent event, @OptionalParameter String parameter) {
+        if (shown) {
+            // another address in the same view (e.g. browser back): start fresh
+            if (!java.util.Objects.equals(parameter, shownParameter)) {
+                event.getUI().getPage().reload();
+            }
+            return;
+        }
+        shown = true;
+        shownParameter = parameter;
+        if (parameter == null) {
+            if (isBusy(VaadinSession.getCurrent().getAttribute(CalculatorState.class) == null)) {
+                return;
+            }
+            show(CalculatorState.forSession());
+            return;
+        }
+        String id = PlanSessions.normalize(parameter);
+        if (id == null) {
+            event.rerouteToError(NotFoundException.class);
+            return;
+        }
+        PlanSession plan = sessions.find(id);
+        if (plan == null) {
+            add(PlanLogin.notFound());
+            return;
+        }
+        CalculatorState existing = CalculatorState.forPlan(id);
+        if (existing != null && existing.isStale(plan)) {
+            // the session left the memory in between (or this visitor left it): same name again if it is free
+            String name = existing.getMember().getName();
+            existing.leavePlan();
+            existing = CalculatorState.joinPlan(plan, plan.nameTaken(name) ? plan.suggestName() : name);
+        }
+        if (existing != null) {
+            show(existing);
+        } else if (!isBusy(true)) {
+            add(new PlanLogin(sessions, id, logged -> {
+                removeAll();
+                show(logged);
+            }));
+        }
+    }
+
+    // new visitors wait when the server is full, visitors that already work go on
+    private boolean isBusy(boolean newVisitor) {
+        if (newVisitor && VisitorGuard.isFull()) {
             Div busy = new Div(new H2("PioneerLab is busy right now"),
                     new Paragraph("A lot of people are planning factories at the moment. Please try again in a few minutes."));
             busy.addClassName("pl-busy");
             add(busy);
-            return;
+            return true;
         }
-        state = CalculatorState.forSession();
+        return false;
+    }
+
+    @Override
+    protected void onAttach(AttachEvent event) {
+        if (state != null && !viewAttached) {
+            viewAttached = true;
+            state.attachView(event.getUI());
+        }
+    }
+
+    @Override
+    protected void onDetach(DetachEvent event) {
+        if (state != null && viewAttached) {
+            viewAttached = false;
+            state.detachView(event.getUI());
+        }
+    }
+
+    private void show(CalculatorState state) {
+        this.state = state;
+        if (isAttached() && !viewAttached) {
+            viewAttached = true;
+            state.attachView(getUI().orElseThrow());
+        }
 
         graph.setSizeFull();
         // top bar, below it the grid with the drawers and the selection bar on top
         Div stage = new Div(graph, new WorldPanel(state), new TablePanel(state), new SelectionBar(state, this::openAutoSetup, this::duplicateSelection));
         stage.addClassName("pl-stage");
-        add(new TopBar(state), stage);
+        add(new TopBar(state, sessions), stage);
+        getElement().getClassList().set("pl-plan-mode", state.isPlanTogether());
 
         graph.onMove(this::moved);
         graph.onConnect(this::connect);
@@ -199,7 +286,17 @@ public class CalculatorView extends Div {
 
     private void openAutoSetup(int factoryIndex) {
         Factory factory = state.getSave().getFactories().get(factoryIndex);
-        new AutoSetupDialog(factory, state.getSettings(), plan -> buildPlan(factory, plan)).open();
+        String name = factory.getName();
+        // the world may have been replaced while the dialog was open (Plan together, undo): the factory is looked up
+        // again when the plan is built
+        new AutoSetupDialog(factory, state.getSettings(), plan -> {
+            List<Factory> factories = state.getSave().getFactories();
+            if (factoryIndex >= factories.size() || !java.util.Objects.equals(factories.get(factoryIndex).getName(), name)) {
+                Notifications.error("The factory was changed or removed in the meantime, open Auto setup again");
+                return;
+            }
+            buildPlan(factories.get(factoryIndex), plan);
+        }).open();
     }
 
     // puts the plan into the factory below the machines that are already there, one row per step of the chain
@@ -571,7 +668,15 @@ public class CalculatorView extends Div {
             edges.add(linkEdge(link));
         }
 
-        graph.setModel(new FactoryGraph.Model(boxes, nodes, edges, PALETTE, Icons.machineImages(), FLUIDS,
+        // what the others changed in the last seconds: their name floats at it
+        List<FactoryGraph.Mark> marks = new ArrayList<>();
+        for (CalculatorState.RemoteMark r : state.getRecentMarks()) {
+            PlanSession.Mark m = r.mark();
+            String id = m.machine() == null ? factoryId(m.factory()) : machineId(m.factory(), m.machine());
+            marks.add(new FactoryGraph.Mark(id, r.version() + "|" + id, m.name(), m.color()));
+        }
+
+        graph.setModel(new FactoryGraph.Model(boxes, nodes, edges, PALETTE, Icons.machineImages(), FLUIDS, marks,
                 ++modelVersion));
     }
 

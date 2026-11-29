@@ -18,7 +18,8 @@ import java.util.concurrent.ConcurrentHashMap;
  * Protects the server against single clients that send too much:
  * - requests larger than pioneerlab.guard.max-request-kb (default 4096 kB, a pasted save is at most ~2 MB) get 413,
  * - more than pioneerlab.guard.requests-per-second (default 20, sustained, bursts up to 3x) per IP get 429.
- * A normal user sends a few requests per second while dragging, so this only hits scripts. Behind the reverse proxy
+ * A normal user sends a few requests per second while dragging, so this only hits scripts. Static files (pictures,
+ * scripts, styles) are not counted. Behind the reverse proxy
  * the IP comes from X-Forwarded-For (server.forward-headers-strategy=native in the prod profile).
  */
 @Component
@@ -56,12 +57,23 @@ public class RequestGuard extends OncePerRequestFilter {
             response.sendError(413, "Request too large");
             return;
         }
-        if (!allowed(request.getRemoteAddr())) {
+        if (!isStatic(request) && !allowed(request.getRemoteAddr())) {
             response.setHeader("Retry-After", "2");
             response.sendError(429, "Too many requests");
             return;
         }
         chain.doFilter(request, response);
+    }
+
+    // pictures, scripts, styles: cheap to serve, and a fresh tab loads 150+ of them at once (game pictures), which used
+    // to run into the limit (broken icons). Only page loads and actions (Vaadin requests) are counted
+    static boolean isStatic(HttpServletRequest request) {
+        if (!"GET".equals(request.getMethod()) || request.getQueryString() != null) {
+            return false;
+        }
+        String path = request.getRequestURI();
+        return path.startsWith("/icons/") || path.startsWith("/VAADIN/")
+                || path.matches(".*\\.(png|svg|ico|jpg|webp|js|css|woff2?|ttf|txt|xml|json|map)$");
     }
 
     private boolean allowed(String ip) {

@@ -16,7 +16,8 @@ RUN (command -v curl >/dev/null || (apt-get update && apt-get install -y --no-in
 RUN ./mvnw -q -B -DskipTests package
 
 FROM eclipse-temurin:21-jre
-RUN useradd --system --create-home pioneer && mkdir /data && chown pioneer /data
+# fixed uid, so update.sh can give the sessions folder on the host to this user
+RUN useradd --system --uid 10001 --create-home pioneer && mkdir -p /data/sessions && chown -R pioneer /data
 WORKDIR /app
 COPY --from=build /app/target/pioneerlab-*.jar app.jar
 USER pioneer

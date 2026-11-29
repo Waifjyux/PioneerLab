@@ -91,7 +91,7 @@ final class Icons {
 
     // style of the current visitor (outside of a request, e.g. in tests: drawn)
     private static boolean gamePictures() {
-        return VaadinSession.getCurrent() != null && CalculatorState.forSession().isGamePictures();
+        return CalculatorState.gamePicturesOfSession();
     }
 
     static Image image(Resource resource, int size) {

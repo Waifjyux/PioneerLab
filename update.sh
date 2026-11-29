@@ -13,6 +13,9 @@ MESSAGE="${2:-Update}"
 git pull --ff-only
 # build while the old version keeps running
 docker compose build pioneerlab
+# Plan together sessions are json files in data/sessions, the app in the container runs as uid 10001
+mkdir -p data/sessions
+chown -R 10001:10001 data/sessions
 
 if [ -n "$AT" ]; then
     mkdir -p data

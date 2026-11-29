@@ -4,6 +4,7 @@ import com.vaadin.flow.component.dependency.StyleSheet;
 import com.vaadin.flow.component.page.AppShellConfigurator;
 import com.vaadin.flow.component.page.ColorScheme;
 import com.vaadin.flow.component.page.Inline;
+import com.vaadin.flow.component.page.Push;
 import com.vaadin.flow.component.page.TargetElement;
 import com.vaadin.flow.server.AppShellSettings;
 import com.vaadin.flow.theme.lumo.Lumo;
@@ -18,6 +19,8 @@ import com.vaadin.flow.theme.lumo.Lumo;
 @StyleSheet(Lumo.UTILITY_STYLESHEET)
 @StyleSheet("styles.css")
 @ColorScheme(ColorScheme.Value.DARK)
+// Plan together: changes of the others are pushed to the browser right away (websocket)
+@Push
 public class AppShell implements AppShellConfigurator {
 
     static final String TITLE = "PioneerLab – Satisfactory factory planner for first-time pioneers";
