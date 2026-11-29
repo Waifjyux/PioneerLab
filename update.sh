@@ -16,7 +16,9 @@ docker compose build pioneerlab
 
 if [ -n "$AT" ]; then
     mkdir -p data
-    printf '%s\n%s\n' "$AT" "$MESSAGE" > data/maintenance.txt
+    # with the time zone offset of this server (e.g. 2026-12-01T03:00+01:00), so the app in the container reads the
+    # same moment whatever time zone it runs in
+    printf '%s\n%s\n' "$(date -d "$AT" --iso-8601=minutes)" "$MESSAGE" > data/maintenance.txt
     target=$(date -d "$AT" +%s)
     echo "Announced: $MESSAGE at $AT, waiting ($(( (target - $(date +%s)) / 60 )) minutes) ..."
     while [ "$(date +%s)" -lt "$target" ]; do

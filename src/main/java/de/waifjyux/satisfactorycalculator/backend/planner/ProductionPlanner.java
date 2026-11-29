@@ -7,6 +7,7 @@ import de.waifjyux.satisfactorycalculator.backend.recipe.MachineRecipe;
 import de.waifjyux.satisfactorycalculator.backend.recipe.Recipe.RecipeThroughput;
 import de.waifjyux.satisfactorycalculator.backend.resource.Resource;
 import de.waifjyux.satisfactorycalculator.backend.resource.ResourceQuality;
+import de.waifjyux.satisfactorycalculator.backend.ui.Factory;
 import de.waifjyux.satisfactorycalculator.backend.ui.GameSettings;
 
 import java.util.ArrayList;
@@ -155,11 +156,14 @@ public final class ProductionPlanner {
         List<Resource> order = new ArrayList<>();                 // producers before consumers (post order)
         visit(request.target(), request, chosen, options, order, EnumSet.noneOf(Resource.class));
 
-        // demand flows from the target down to the raw resources (consumers first)
+        // demand flows from the target down to the raw resources (consumers first). The machines of a step are fixed
+        // right away and their real consumption is passed on: whole machines at 100 % use more than the exact need
         Map<Resource, Float> demand = new EnumMap<>(Resource.class);
         Map<Resource, Float> fromExisting = new EnumMap<>(Resource.class);
         Map<Resource, Map<Resource, Float>> stepInputs = new EnumMap<>(Resource.class);
         Map<Resource, Float> leftovers = new EnumMap<>(Resource.class);
+        Map<Resource, Integer> quantities = new EnumMap<>(Resource.class);
+        Map<Resource, Float> clocks = new EnumMap<>(Resource.class);
         demand.put(request.target(), request.amountPerMinute());
         for (int i = order.size() - 1; i >= 0; i--) {
             Resource item = order.get(i);
@@ -170,18 +174,42 @@ public final class ProductionPlanner {
             Map<Resource, Float> inputs = new LinkedHashMap<>();
             stepInputs.put(item, inputs);
             float built = needed - existing;
-            if (source == null || source.isExtractor() || built <= EPSILON) {
+            if (source == null || built <= EPSILON) {
                 continue;
             }
-            float ratio = built / output(source, item);
+            double perMachine = output(source, item, request);
+            double machines = built / perMachine;
+            int quantity = Math.max(1, (int) Math.ceil(machines - 1e-6));
+            double clock = 1;
+            if (request.exactClock()) {
+                // 4 decimals in percent like the game, rounded UP so the machines never make less than needed;
+                // at least 1 % (then a bit more is made than needed)
+                clock = Math.max(0.01, Math.ceil(machines / quantity * 1_000_000d - 1e-6) / 1_000_000d);
+            }
+            quantities.put(item, quantity);
+            clocks.put(item, (float) clock);
+            double real = quantity * (double) (float) clock;
+            // what is passed on: whole machines / the 1 % minimum really use more (upstream is sized for that); the
+            // exact clock is only rounded up to 0.0001 %, passing that on would add up over the stages (1640.01 wire
+            // instead of 1640), so the exact need goes on and the tiny rest is inside the tolerance
+            boolean onlyRounded = request.exactClock() && clock > 0.01 + 1e-9;
+            double effective = onlyRounded ? machines : real;
+            // more than needed (whole machines / the 1 % minimum) is left over
+            double surplus = real * perMachine - built;
+            if (surplus > Factory.tolerance(built) && item != request.target()) {
+                leftovers.merge(item, (float) surplus, Float::sum);
+            }
+            if (source.isExtractor()) {
+                continue;
+            }
             for (RecipeThroughput in : source.recipe().getRecipe().inputs()) {
-                float amount = ratio * in.amountPerMinute() * settings.getRecipeCostMultiplier();
+                float amount = (float) (effective * in.amountPerMinute() * settings.getRecipeCostMultiplier());
                 inputs.merge(in.resource(), amount, Float::sum);
                 demand.merge(in.resource(), amount, Float::sum);
             }
             for (RecipeThroughput out : source.recipe().getRecipe().outputs()) {
                 if (out.resource() != item) {
-                    leftovers.merge(out.resource(), ratio * out.amountPerMinute(), Float::sum);
+                    leftovers.merge(out.resource(), (float) (effective * out.amountPerMinute()), Float::sum);
                 }
             }
         }
@@ -213,21 +241,11 @@ public final class ProductionPlanner {
             float needed = demand.getOrDefault(item, 0f);
             float existing = fromExisting.getOrDefault(item, 0f);
             Source source = chosen.get(item);
-            int quantity = 0;
-            float clock = 1f;
+            int quantity = quantities.getOrDefault(item, 0);
+            float clock = clocks.getOrDefault(item, 1f);
             float built = needed - existing;
-            if (source == null) {
-                if (built > EPSILON) {
-                    factoryInputs.merge(item, built, Float::sum);
-                }
-            } else if (built > EPSILON) {
-                float perMachine = output(source, item, request);
-                float machines = built / perMachine;
-                quantity = Math.max(1, (int) Math.ceil(machines - 0.001f));
-                if (request.exactClock()) {
-                    // at least 1 % like the game (then a bit more is made than needed)
-                    clock = (float) Math.max(0.01, Math.round(machines / quantity * 1_000_000d) / 1_000_000d);
-                }
+            if (source == null && built > EPSILON) {
+                factoryInputs.merge(item, built, Float::sum);
             }
             steps.add(new Step(item, needed, existing, source, options.get(item), quantity, clock,
                     depth.getOrDefault(item, -1), stepInputs.getOrDefault(item, Map.of())));
@@ -263,10 +281,20 @@ public final class ProductionPlanner {
                     continue;
                 }
                 boolean loop = candidate.recipe().getRecipe().inputs().stream().anyMatch(t -> path.contains(t.resource()));
-                if (!loop) {
+                // by default only recipes that make the item as their main product (not Ionized Fuel for its
+                // Compacted Coal byproduct); the user can still pick such a recipe in the dialog
+                boolean main = candidate.recipe().getRecipe().outputs().getFirst().resource() == item;
+                if (!loop && (main || candidate.equals(wanted))) {
                     source = candidate;
                     break;
                 }
+            }
+            // the target itself may also come from a recipe that makes it only as a byproduct, if nothing else does
+            if (source == null && item == request.target()) {
+                source = candidates.stream()
+                        .filter(c -> !c.isExtractor())
+                        .filter(c -> c.recipe().getRecipe().inputs().stream().noneMatch(t -> path.contains(t.resource())))
+                        .findFirst().orElse(null);
             }
         }
         chosen.put(item, source);
@@ -280,7 +308,7 @@ public final class ProductionPlanner {
     }
 
     // recipe output of the item per minute for one machine at 100 % (without somersloops)
-    private static float output(Source source, Resource item) {
+    static float output(Source source, Resource item) {
         return source.recipe().getRecipe().outputs().stream().filter(t -> t.resource() == item)
                 .map(RecipeThroughput::amountPerMinute).findFirst().orElseThrow();
     }

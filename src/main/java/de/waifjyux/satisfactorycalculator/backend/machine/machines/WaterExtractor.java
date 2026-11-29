@@ -42,6 +42,11 @@ public class WaterExtractor extends Machine implements MachineOutput, MachinePow
         return 1f;
     }
 
+    @Override
+    public boolean needsNodeQuality() {
+        return false;
+    }
+
     // Water Extractors need no resource node, they always extract 120 m³/min
     @Override
     public float getExtractionPerMinute(Resource resource, ResourceQuality quality) {

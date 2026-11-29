@@ -68,8 +68,10 @@ class ProductionPlannerTest {
                 Set.of(Resource.IRON_INGOT), Map.of(), false));
         assertTrue(plan.step(Resource.IRON_INGOT).isInput());
         assertNull(plan.step(Resource.IRON_ORE));            // nothing above an input
-        assertEquals(60f, plan.inputs().get(Resource.IRON_INGOT), 0.001f);
-        assertEquals(1f, plan.step(Resource.IRON_PLATE).clockSpeed());  // whole machines at 100 %
+        // whole machines at 100 % use what they can: 2 plate constructors (60 ingot) + 2 rod constructors for the
+        // 2 screw constructors (30 ingot), not the exact 60 of the plan with clock speeds
+        assertEquals(90f, plan.inputs().get(Resource.IRON_INGOT), 0.001f);
+        assertEquals(1f, plan.step(Resource.IRON_PLATE).clockSpeed());
     }
 
     @Test

@@ -6,6 +6,8 @@ services:
     build: .
     restart: unless-stopped
     environment:
+      # time zone of the app (maintenance times, log); the server itself should use the same one
+      TZ: ${TZ:-Europe/Berlin}
       # public address for link previews / search engines (canonical url, og:image)
       PIONEERLAB_PUBLIC_URL: https://${DOMAIN}
       PIONEERLAB_LEGAL_NAME: ${LEGAL_NAME:-}
@@ -14,7 +16,7 @@ services:
       PIONEERLAB_LEGAL_HOSTER: ${LEGAL_HOSTER:-}
       PIONEERLAB_LEGAL_LOGDAYS: "7"
       # heap = 75 % of the container memory below; VisitorGuard lets ~1 visitor per 8 MB in
-      JAVA_OPTS: "-XX:MaxRAMPercentage=75 -XX:+ExitOnOutOfMemoryError"
+      JAVA_OPTS: "-XX:MaxRAMPercentage=75 -XX:+ExitOnOutOfMemoryError -Duser.timezone=${TZ:-Europe/Berlin}"
     volumes:
       # maintenance.txt goes here (see DEPLOY.md)
       - ./data:/data

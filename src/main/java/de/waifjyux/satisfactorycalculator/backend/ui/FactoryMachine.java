@@ -172,8 +172,13 @@ public class FactoryMachine {
         Map<Resource, Float> outputs = new EnumMap<>(Resource.class);
         if (recipe != null) {
             add(outputs, recipe.getRecipe().outputs(), clockSpeed * quantity * getSomersloopMultiplier());
-        } else if (extractedResource != null && nodeQuality != null) {
-            float perMachine = machine.as(MachineResourceExtraction.class).getExtractionPerMinute(extractedResource, nodeQuality);
+        } else if (extractedResource != null) {
+            MachineResourceExtraction extraction = machine.as(MachineResourceExtraction.class);
+            // a Water Extractor works without node quality, everything else needs it
+            if (nodeQuality == null && extraction.needsNodeQuality()) {
+                return outputs;
+            }
+            float perMachine = extraction.getExtractionPerMinute(extractedResource, nodeQuality);
             outputs.put(extractedResource, perMachine * clockSpeed * quantity);
         }
         return outputs;

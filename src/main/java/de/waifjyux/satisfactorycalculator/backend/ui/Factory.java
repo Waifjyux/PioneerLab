@@ -33,6 +33,12 @@ public class Factory {
     // tolerance for float sums (amounts are shown with 2 decimals, so this is invisible)
     private static final float EPSILON = 0.001f;
 
+    // tolerance for an amount: EPSILON or 0.001 % of it (a clock speed exact to 0.0001 % is a tiny bit off, at
+    // 2500 / min that is more than EPSILON). Below that an amount counts as zero / as exactly right.
+    public static float tolerance(float amount) {
+        return Math.max(EPSILON, Math.abs(amount) * 1e-5f);
+    }
+
     // machine id of the factory ports in a connection: from PORT = factory input (comes from outside / other
     // factories), to PORT = factory output. Port connections are only made on purpose (connectPorts), never automatic.
     public static final int PORT = -1;
@@ -425,7 +431,7 @@ public class Factory {
             if (!machine.isAcceptingAnyItem()) {
                 for (Map.Entry<Resource, Float> in : machine.getInputsPerMinute(settings).entrySet()) {
                     float missing = in.getValue() - getIncoming(machine.getId(), in.getKey());
-                    if (missing > EPSILON) {
+                    if (missing > tolerance(in.getValue())) {
                         addToPort(PORT, machine.getId(), in.getKey(), missing);
                         changed++;
                     }
@@ -433,7 +439,7 @@ public class Factory {
             }
             for (Map.Entry<Resource, Float> out : machine.getOutputsPerMinute(settings).entrySet()) {
                 float left = out.getValue() - getOutgoing(machine.getId(), out.getKey());
-                if (left > EPSILON) {
+                if (left > tolerance(out.getValue())) {
                     addToPort(machine.getId(), PORT, out.getKey(), left);
                     changed++;
                 }
@@ -568,7 +574,7 @@ public class Factory {
         for (FactoryMachine machine : machines) {
             machine.getOutputsPerMinute(settings).forEach((resource, amount) -> {
                 float left = amount - connected(machine.getId(), resource, true);
-                if (left > EPSILON) {
+                if (left > tolerance(amount)) {
                     result.merge(resource, left, Float::sum);
                 }
             });
@@ -582,7 +588,7 @@ public class Factory {
         for (FactoryMachine machine : machines) {
             machine.getInputsPerMinute(settings).forEach((resource, amount) -> {
                 float missing = amount - connected(machine.getId(), resource, false);
-                if (missing > EPSILON) {
+                if (missing > tolerance(amount)) {
                     result.merge(resource, missing, Float::sum);
                 }
             });
@@ -630,7 +636,7 @@ public class Factory {
         for (FactoryMachine machine : machines) {
             machine.getOutputsPerMinute(settings).forEach((resource, produced) -> {
                 float outgoing = getOutgoing(machine.getId(), resource);
-                if (outgoing > produced + EPSILON) {
+                if (outgoing > produced + tolerance(produced)) {
                     problems.add(name(machine) + " sends " + format(outgoing) + " " + resource.getDisplayName()
                             + "/min but only produces " + format(produced));
                 }
@@ -638,7 +644,7 @@ public class Factory {
             if (!machine.isAcceptingAnyItem()) {
                 machine.getInputsPerMinute(settings).forEach((resource, needed) -> {
                     float incoming = getIncoming(machine.getId(), resource);
-                    if (incoming > needed + EPSILON) {
+                    if (incoming > needed + tolerance(needed)) {
                         problems.add(name(machine) + " gets " + format(incoming) + " " + resource.getDisplayName()
                                 + "/min but only needs " + format(needed));
                     }

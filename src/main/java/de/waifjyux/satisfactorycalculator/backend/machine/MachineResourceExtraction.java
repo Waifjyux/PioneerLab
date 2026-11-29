@@ -22,6 +22,11 @@ public interface MachineResourceExtraction {
         return resource.getResourceNode().getAmount(quality) * getExtractionMultiplier(resource);
     }
 
+    // false for machines that do not stand on a resource node (Water Extractor: always 120 m³ / min)
+    default boolean needsNodeQuality() {
+        return true;
+    }
+
     default boolean canExtract(Resource resource) {
         return getValidResources().contains(resource);
     }

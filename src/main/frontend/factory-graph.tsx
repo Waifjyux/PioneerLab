@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import {
     Background,
     BackgroundVariant,
@@ -250,28 +250,121 @@ function MachineNode({ id, data }: NodeProps<MachineFlowNode>) {
 // Machines only stand inside their grid cell (box 200 x 160, gaps of 60 px sideways and 80 px up / down), so a belt
 // that stays in the gaps never runs through a machine: next row = straight through the gap between the rows,
 // further = into the gap below the source, sideways into the lane between two columns, along it and from above
-// into the target. A small offset per belt keeps belts that share a gap / lane apart.
+// into the target. Belts that share a gap / lane get their own track in it (planBelts), like lanes on a road:
+// every belt reports where it starts / ends, the graph sorts them into tracks and gives each its route back.
 
 const ROW_GAP = 40;  // half of the gap between two rows
+const TRACK = 17;  // distance between two belts side by side (belt is 14 px wide)
+const ROW_SPREAD = 26;  // how far a track may be from the middle of the gap between two rows (gap 80 px)
+const LANE_SPREAD = 22;  // same for the lane between two columns (gap 60 px)
 
-function laneOffset(id: string): number {
-    let h = 0;
-    for (let i = 0; i < id.length; i++) {
-        h = (h * 31 + id.charCodeAt(i)) | 0;
+// where a belt starts / ends (from React Flow), reported by every BeltEdge
+type BeltGeometry = { sx: number; sy: number; tx: number; ty: number; source: string; target: string;
+    sourceHandle: string; targetHandle: string; drop: number };
+// adjacent = target in the next row: one sideways part in the gap between (mid). Else below -> lane -> above.
+type BeltRoute = { adjacent: boolean; mid: number; below: number; lane: number; above: number };
+type BeltLanes = { report: (id: string, geometry: BeltGeometry | null) => void; routes: Map<string, BeltRoute> };
+const BeltLanesContext = createContext<BeltLanes | null>(null);
+
+// route in the middle of the gaps / lanes (no track yet); machine ends use the grid cell, factory ports the handle
+function baseRoute(g: BeltGeometry, positions: Map<string, { x: number; y: number }>): BeltRoute {
+    const source = g.source.startsWith('m:') ? positions.get(g.source) : undefined;
+    const target = g.target.startsWith('m:') ? positions.get(g.target) : undefined;
+    const adjacent = g.ty > g.sy && g.ty - g.sy < CELL_HEIGHT;
+    const below = source ? source.y + CELL_HEIGHT : g.sy + g.drop;
+    const above = target ? target.y : g.ty - ROW_GAP;
+    let lane: number;
+    if (source) {
+        lane = source.x + (g.tx >= g.sx ? CELL_WIDTH : 0);
+    } else if (target) {
+        lane = target.x + (g.sx >= g.tx ? CELL_WIDTH : 0);  // feed belt: the lane next to the target
+    } else {
+        lane = Math.floor(g.sx / CELL_WIDTH) * CELL_WIDTH + (g.tx >= g.sx ? CELL_WIDTH : 0);
     }
-    return (Math.abs(h) % 5 - 2) * 7;  // -14 .. 14
+    const mid = source && target && Math.abs(source.y + CELL_HEIGHT - target.y) < 1 ? target.y : (g.sy + g.ty) / 2;
+    return { adjacent, mid, below, lane, above };
 }
 
-function beltPoints(id: string, sx: number, sy: number, tx: number, ty: number, drop = ROW_GAP): [number, number][] {
-    const off = laneOffset(id);
-    if (ty > sy && ty - sy < CELL_HEIGHT) {
-        const mid = (sy + ty) / 2 + off;
-        return Math.abs(tx - sx) < 1 ? [[sx, sy], [tx, ty]] : [[sx, sy], [sx, mid], [tx, mid], [tx, ty]];
+// Sorts the belts of every gap / lane into tracks: parts that overlap get different tracks, belts from the same
+// output (or into the same input) share one (looks like a splitter / merger). The tracks are spread around the
+// middle of the gap, closer together when there are many.
+function planBelts(geometries: Map<string, BeltGeometry>, positions: Map<string, { x: number; y: number }>): Map<string, BeltRoute> {
+    type Part = { id: string; field: 'mid' | 'below' | 'lane' | 'above'; group: string; lo: number; hi: number };
+    const routes = new Map<string, BeltRoute>();
+    const channels = new Map<string, Part[]>();
+    const add = (channel: string, part: Part) => {
+        if (part.hi - part.lo < 1) {
+            return;
+        }
+        const list = channels.get(channel);
+        if (list) {
+            list.push(part);
+        } else {
+            channels.set(channel, [part]);
+        }
+    };
+    for (const [id, g] of geometries) {
+        const r = baseRoute(g, positions);
+        routes.set(id, r);
+        const out = `${g.source}|${g.sourceHandle}`;
+        const into = `${g.target}|${g.targetHandle}`;
+        const span = (a: number, b: number) => ({ lo: Math.min(a, b), hi: Math.max(a, b) });
+        if (r.adjacent) {
+            add(`h${Math.round(r.mid)}`, { id, field: 'mid', group: out, ...span(g.sx, g.tx) });
+        } else {
+            add(`h${Math.round(r.below)}`, { id, field: 'below', group: out, ...span(g.sx, r.lane) });
+            add(`v${Math.round(r.lane)}`, { id, field: 'lane', group: out, ...span(r.below, r.above) });
+            add(`h${Math.round(r.above)}`, { id, field: 'above', group: into, ...span(r.lane, g.tx) });
+        }
     }
-    const below = sy + drop + off;
-    const above = ty - ROW_GAP + off;
-    const column = Math.floor(sx / CELL_WIDTH) * CELL_WIDTH;
-    const lane = (tx >= sx ? column + CELL_WIDTH : column) + off;
+    for (const [channel, parts] of channels) {
+        // one interval per group, then greedy: first track that is free there
+        const groups = new Map<string, { lo: number; hi: number; parts: Part[] }>();
+        for (const p of parts) {
+            const g = groups.get(p.group);
+            if (g) {
+                g.lo = Math.min(g.lo, p.lo);
+                g.hi = Math.max(g.hi, p.hi);
+                g.parts.push(p);
+            } else {
+                groups.set(p.group, { lo: p.lo, hi: p.hi, parts: [p] });
+            }
+        }
+        const sorted = [...groups.entries()].sort((a, b) => a[1].lo - b[1].lo || a[1].hi - b[1].hi || (a[0] < b[0] ? -1 : 1));
+        const trackEnds: number[] = [];
+        const assigned: [Part[], number][] = [];
+        for (const [, g] of sorted) {
+            let track = trackEnds.findIndex((end) => end + TRACK < g.lo);
+            if (track < 0) {
+                track = trackEnds.length;
+                trackEnds.push(g.hi);
+            } else {
+                trackEnds[track] = g.hi;
+            }
+            assigned.push([g.parts, track]);
+        }
+        const n = trackEnds.length;
+        if (n < 2) {
+            continue;
+        }
+        const spread = channel.startsWith('v') ? LANE_SPREAD : ROW_SPREAD;
+        const step = Math.min(TRACK, (2 * spread) / (n - 1));
+        for (const [list, track] of assigned) {
+            const offset = (track - (n - 1) / 2) * step;
+            for (const p of list) {
+                const r = routes.get(p.id)!;
+                r[p.field] += offset;
+            }
+        }
+    }
+    return routes;
+}
+
+function beltPoints(route: BeltRoute, sx: number, sy: number, tx: number, ty: number): [number, number][] {
+    if (route.adjacent) {
+        return Math.abs(tx - sx) < 1 ? [[sx, sy], [tx, ty]] : [[sx, sy], [sx, route.mid], [tx, route.mid], [tx, ty]];
+    }
+    const { below, lane, above } = route;
     return [[sx, sy], [sx, below], [lane, below], [lane, above], [tx, above], [tx, ty]];
 }
 
@@ -295,10 +388,20 @@ function beltPath(points: [number, number][], radius: number): string {
 }
 
 function BeltEdge(props: EdgeProps<BeltFlowEdge>) {
-    const { id, sourceX, sourceY, targetX, targetY, data, selected } = props;
+    const { id, source, target, sourceHandleId, targetHandleId, sourceX, sourceY, targetX, targetY, data, selected } = props;
     // feed belts start above the box: first down past the head of the factory, then into the lanes
     const drop = data?.port === 'feed' ? HEADER : ROW_GAP;
-    const path = beltPath(beltPoints(id, sourceX, sourceY, targetX, targetY, drop), data?.fluid ? 12 : 0);
+    const lanes = useContext(BeltLanesContext);
+    const report = lanes?.report;
+    useLayoutEffect(() => {
+        report?.(id, { sx: sourceX, sy: sourceY, tx: targetX, ty: targetY, source, target,
+            sourceHandle: sourceHandleId ?? '', targetHandle: targetHandleId ?? '', drop });
+    }, [report, id, sourceX, sourceY, targetX, targetY, source, target, sourceHandleId, targetHandleId, drop]);
+    useLayoutEffect(() => () => report?.(id, null), [report, id]);
+    // until the graph planned the tracks (first frame): middle of the gaps
+    const route = lanes?.routes.get(id) ?? baseRoute({ sx: sourceX, sy: sourceY, tx: targetX, ty: targetY, source: '',
+        target: '', sourceHandle: '', targetHandle: '', drop }, new Map());
+    const path = beltPath(beltPoints(route, sourceX, sourceY, targetX, targetY), data?.fluid ? 12 : 0);
     const kind = `${data?.fluid ? 'pl-pipe' : 'pl-belt'} ${data?.port ? 'pl-port-belt' : ''}`;
     const state = `${selected ? 'pl-selected' : ''} ${data?.problem ? 'pl-problem' : ''}`;
     return (
@@ -522,6 +625,28 @@ function Graph({ model, events }: { model: Model; events: Events }) {
     const fluids = useMemo(() => new Set(model.fluids), [model.fluids]);
     const machinesById = useMemo(() => new Map(model.machines.map((m) => [`m:${m.factory}:${m.id}`, m])), [model]);
 
+    // belt tracks: every belt reports its ends (layout effect, so the second render happens before the paint)
+    const geometries = useRef(new Map<string, BeltGeometry>());
+    const [beltVersion, setBeltVersion] = useState(0);
+    const reportBelt = useCallback((id: string, g: BeltGeometry | null) => {
+        const map = geometries.current;
+        const old = map.get(id);
+        if (g === null) {
+            if (old && map.delete(id)) {
+                setBeltVersion((v) => v + 1);
+            }
+            return;
+        }
+        if (!old || (Object.keys(g) as (keyof BeltGeometry)[]).some((k) => old[k] !== g[k])) {
+            map.set(id, g);
+            setBeltVersion((v) => v + 1);
+        }
+    }, []);
+    const beltLanes = useMemo<BeltLanes>(() => {
+        const positions = new Map(nodes.map((n) => [n.id, n.position]));
+        return { report: reportBelt, routes: planBelts(geometries.current, positions) };
+    }, [nodes, beltVersion, reportBelt]); // eslint-disable-line react-hooks/exhaustive-deps
+
     const onNodesChange = useCallback((changes: NodeChange<FlowNode>[]) => {
         setNodes((current) => {
             // removal and selection are decided by the server
@@ -710,6 +835,7 @@ function Graph({ model, events }: { model: Model; events: Events }) {
     return (
         <ImagesContext.Provider value={images}>
         <DraggingContext.Provider value={dragging}>
+        <BeltLanesContext.Provider value={beltLanes}>
             <div className="pl-graph" ref={wrapper} tabIndex={0}
                  onMouseDown={(e) => (e.currentTarget as HTMLDivElement).focus()}
                  onDragOver={handleDragOver} onDrop={handleDrop}>
@@ -752,6 +878,7 @@ function Graph({ model, events }: { model: Model; events: Events }) {
                 )}
             </div>
             <Palette palette={model.palette} onNewFactory={newFactory} />
+        </BeltLanesContext.Provider>
         </DraggingContext.Provider>
         </ImagesContext.Provider>
     );

@@ -209,6 +209,7 @@ public class CalculatorView extends Div {
         double originY = empty ? factory.getY() + HEADER
                 : factory.getMachines().stream().mapToDouble(FactoryMachine::getY).max().orElse(0) + CELL_HEIGHT;
 
+        java.util.Set<FactoryMachine> placedBefore = new java.util.HashSet<>(factory.getMachines());
         Map<Resource, FactoryMachine> created = PlanBuilder.build(factory, plan);
         // auto setup is done on purpose: what comes from outside / the product go to the factory ports right away
         factory.connectPorts(state.getSettings());
@@ -222,18 +223,36 @@ public class CalculatorView extends Div {
         steps.forEach(s -> rows.computeIfAbsent(depths.indexOf(s.depth()), k -> new ArrayList<>()).add(s));
         int width = rows.values().stream().mapToInt(List::size).max().orElse(1);
 
-        // bottom row first, the rows above follow the columns of their consumers
+        // bottom row first, the rows above follow their consumers: a supplier goes above the input it feeds (an
+        // input on the left side of the machine -> supplier more to the left), so the belts do not cross
         Map<Resource, Double> column = new java.util.EnumMap<>(Resource.class);
         for (int row = depths.size() - 1; row >= 0; row--) {
             List<ProductionPlanner.Step> line = new ArrayList<>(rows.get(row));
             line.sort(Comparator.comparingDouble(s -> steps.stream()
                     .filter(c -> c.inputs().containsKey(s.item()) && column.containsKey(c.item()))
-                    .mapToDouble(c -> column.get(c.item())).average().orElse(0)));
+                    .mapToDouble(c -> column.get(c.item()) + inputOffset(c, s.item())).average().orElse(0)));
             int offset = (width - line.size()) / 2;
             for (int i = 0; i < line.size(); i++) {
                 column.put(line.get(i).item(), (double) offset + i);
                 created.get(line.get(i).item()).setPosition(originX + (offset + i) * CELL_WIDTH, originY + row * CELL_HEIGHT);
             }
+        }
+
+        // machines without an item of their own (Resource Well Pressurizer) go next to their well extractors; they
+        // were added in the same order as the extractors, so the n-th pressurizer belongs to the n-th well
+        List<FactoryMachine> wells = factory.getMachines().stream()
+                .filter(m -> created.containsValue(m) && m.getMachine() == Machines.RESOURCE_WELL_EXTRACTOR).toList();
+        List<FactoryMachine> extras = factory.getMachines().stream()
+                .filter(m -> !created.containsValue(m) && !placedBefore.contains(m)).toList();
+        for (int i = 0; i < extras.size(); i++) {
+            FactoryMachine m = extras.get(i);
+            FactoryMachine well = i < wells.size() ? wells.get(i) : null;
+            double y = well != null ? well.getY() : originY;
+            double x = (well != null ? well.getX() : originX) + CELL_WIDTH;
+            while (occupied(factory, m, x, y)) {
+                x += CELL_WIDTH;
+            }
+            m.setPosition(x, y);
         }
 
         // the factory grew: if it runs into another one, it moves to the right until there is room
@@ -242,10 +261,25 @@ public class CalculatorView extends Div {
             factory.getMachines().forEach(m -> m.setPosition(m.getX() + CELL_WIDTH, m.getY()));
             moves++;
         }
-        int buildings = created.values().stream().mapToInt(FactoryMachine::getQuantity).sum();
+        // everything new, also the pressurizers
+        int buildings = factory.getMachines().stream().filter(m -> !placedBefore.contains(m))
+                .mapToInt(FactoryMachine::getQuantity).sum();
         Notifications.success("Built " + buildings + " buildings for " + Format.number(plan.request().amountPerMinute())
                 + " " + plan.request().target().getDisplayName() + " / min" + (moves > 0 ? " (factory moved to make room)" : ""));
         state.dataChanged();
+    }
+
+    // where an input sits on the machine box, from -0.5 (left edge) to 0.5 (right edge): the input chips are shown in
+    // the order of the Resource enum (EnumMap of FactoryMachine.getInputsPerMinute)
+    private static double inputOffset(ProductionPlanner.Step consumer, Resource input) {
+        List<Resource> ports = consumer.inputs().keySet().stream().sorted().toList();
+        int index = ports.indexOf(input);
+        return index < 0 ? 0 : (index + 0.5) / ports.size() - 0.5;
+    }
+
+    private static boolean occupied(Factory factory, FactoryMachine except, double x, double y) {
+        return factory.getMachines().stream()
+                .anyMatch(o -> o != except && Math.round(o.getX()) == Math.round(x) && Math.round(o.getY()) == Math.round(y));
     }
 
     // ---------- Overlap checks ----------
@@ -549,6 +583,11 @@ public class CalculatorView extends Div {
         }
 
         String missing = SelectionBar.missingSetting(machine);
+        // in the game the extractors of a well only work with a Resource Well Pressurizer (it also needs the power)
+        if (missing == null && machine.getMachine() == Machines.RESOURCE_WELL_EXTRACTOR
+                && factory.getMachines().stream().noneMatch(m -> m.getMachine() == Machines.RESOURCE_WELL_PRESSURIZER)) {
+            missing = "Needs a Resource Well Pressurizer";
+        }
         String title = machine.getMachine().getMachine().getName();
         boolean selected = Integer.valueOf(index).equals(state.getSelectedFactoryIndex())
                 && Integer.valueOf(machine.getId()).equals(state.getSelectedMachineId());
@@ -578,14 +617,14 @@ public class CalculatorView extends Div {
         boolean over = false;
         if (c.fromMachineId() != Factory.PORT) {
             FactoryMachine from = factory.getMachine(c.fromMachineId());
-            over = !from.isOpen() && factory.getOutgoing(c.fromMachineId(), c.resource())
-                    > from.getOutputsPerMinute(settings).getOrDefault(c.resource(), 0f) + EPSILON;
+            float produced = from.getOutputsPerMinute(settings).getOrDefault(c.resource(), 0f);
+            over = !from.isOpen() && factory.getOutgoing(c.fromMachineId(), c.resource()) > produced + Factory.tolerance(produced);
         }
         if (c.toMachineId() != Factory.PORT) {
             FactoryMachine to = factory.getMachine(c.toMachineId());
             if (!to.isAcceptingAnyItem() && !to.isOpen()) {
-                over |= factory.getIncoming(c.toMachineId(), c.resource())
-                        > to.getInputsPerMinute(settings).getOrDefault(c.resource(), 0f) + EPSILON;
+                float needed = to.getInputsPerMinute(settings).getOrDefault(c.resource(), 0f);
+                over |= factory.getIncoming(c.toMachineId(), c.resource()) > needed + Factory.tolerance(needed);
             }
         }
         // belts from the input port / to the output port of the box are drawn as feed / collect belts
@@ -612,11 +651,12 @@ public class CalculatorView extends Div {
 
     private static FactoryGraph.Port port(Resource resource, float total, float connected) {
         String status;
+        float tolerance = Factory.tolerance(total);
         if (connected <= EPSILON) {
             status = "none";
-        } else if (connected > total + EPSILON) {
+        } else if (connected > total + tolerance) {
             status = "over";
-        } else if (connected >= total - EPSILON) {
+        } else if (connected >= total - tolerance) {
             status = "full";
         } else {
             status = "partial";

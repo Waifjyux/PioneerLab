@@ -14,7 +14,8 @@ import java.util.Map;
 
 /**
  * Puts a plan into a factory: one machine group per built step, connected to the machines that need it. Machines
- * that were already in the factory and have something left are connected first. Positions are set by the ui.
+ * that were already in the factory and have something left are connected first. A Resource Well Pressurizer is added
+ * for every Resource Well Extractor step (not in the returned map). Positions are set by the ui.
  */
 public final class PlanBuilder {
 
@@ -32,7 +33,7 @@ public final class PlanBuilder {
             }
             machine.getOutputsPerMinute(settings).forEach((resource, produced) -> {
                 float left = produced - factory.getOutgoing(machine.getId(), resource);
-                if (left > EPSILON) {
+                if (left > Factory.tolerance(produced)) {
                     result.merge(resource, left, Float::sum);
                 }
             });
@@ -63,6 +64,13 @@ public final class PlanBuilder {
             machine.setQuantity(step.quantity());
             machine.setClockSpeed(step.clockSpeed());
             created.put(step.item(), machine);
+            // Resource Well Extractors get their power from the Resource Well Pressurizer of the well (150 MW, its clock
+            // speed sets what the extractors deliver): one pressurizer per well step, same clock speed
+            if (step.source().machine() == de.waifjyux.satisfactorycalculator.backend.machine.Machines.RESOURCE_WELL_EXTRACTOR) {
+                FactoryMachine pressurizer = factory.addMachine(
+                        de.waifjyux.satisfactorycalculator.backend.machine.Machines.RESOURCE_WELL_PRESSURIZER);
+                pressurizer.setClockSpeed(step.clockSpeed());
+            }
         }
 
         // every new machine gets its inputs: first from the machines that were already there, then from the new ones

@@ -115,6 +115,7 @@ class SelectionBar extends Div {
                         : changed + " belt" + (changed > 1 ? "s" : "") + " to the factory ports");
                 state.dataChanged();
             });
+            ports.addThemeVariants(ButtonVariant.LUMO_TERTIARY);
             ports.setTooltipText("Everything machines still miss comes from the input port (top), everything left over "
                     + "goes to the output port (bottom). Only now, later changes are not connected by themselves.");
             add(ports);
@@ -168,7 +169,7 @@ class SelectionBar extends Div {
     }
 
     static boolean needsQuality(Machines type) {
-        return (type.is(MachineResourceExtraction.class) && type != Machines.WATER_EXTRACTOR)
+        return (type.is(MachineResourceExtraction.class) && type.as(MachineResourceExtraction.class).needsNodeQuality())
                 || type.is(MachineQualityPowerProduction.class);
     }
 
@@ -320,6 +321,7 @@ class SelectionBar extends Div {
     // either with the current clock speed or rounded up + clock speed lowered to fit exactly
     private Component balanceButton(FactoryMachine machine, IntegerField quantity, NumberField clock) {
         Button auto = new Button("Auto", VaadinIcon.SCALE.create());
+        auto.addThemeVariants(ButtonVariant.LUMO_TERTIARY);
         auto.setTooltipText("Balance the number of machines with what comes in");
         ContextMenu menu = new ContextMenu(auto);
         menu.setOpenOnClick(true);

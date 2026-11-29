@@ -6,6 +6,18 @@ html, body {
 
 /* ---------- Colors: dark (default) and light theme (html.pl-light, switched in the top bar) ---------- */
 
+/* Vaadin's main color (buttons, check boxes, focus, links, selected items) is the PioneerLab orange, dark text on
+   filled orange buttons. light-dark() follows the color-scheme the top bar sets. html[theme] is stronger than Lumo's
+   own [theme~=dark] rule, which sets the blue again in dark mode */
+html,
+html[theme] {
+    --lumo-primary-color: light-dark(#d9831a, #f2a33a);
+    --lumo-primary-color-50pct: light-dark(rgba(217, 131, 26, 0.6), rgba(242, 163, 58, 0.6));
+    --lumo-primary-color-10pct: light-dark(rgba(217, 131, 26, 0.12), rgba(242, 163, 58, 0.14));
+    --lumo-primary-text-color: light-dark(#b0600c, #f2a33a);
+    --lumo-primary-contrast-color: #1a1d22;
+}
+
 html {
     --pl-item: #f2a33a;
     --pl-fluid: #4aa8ff;
