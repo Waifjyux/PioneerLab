@@ -291,6 +291,16 @@ final class Icons {
         return (words[0].substring(0, 1) + words[1].substring(0, 1)).toUpperCase(Locale.ROOT);
     }
 
+    // pipe color of a fluid: the color of the material, very dark ones (crude oil) a bit lighter so the pipe stays
+    // visible on the dark grid; null for items (belts keep their look)
+    static String pipeColor(Resource resource) {
+        if (!resource.isFluid()) {
+            return null;
+        }
+        String c = color(resource);
+        return luminance(c) < 60 ? shade(c, 1.3) : c;
+    }
+
     private static String color(Resource resource) {
         String name = resource.getDisplayName().toLowerCase(Locale.ROOT);
         for (String[] entry : COLORS) {

@@ -199,4 +199,32 @@ class PlanSessionTest {
         assertThrows(PlanSessions.FullException.class, () -> sessions.create("b", world().toJson()));
     }
 
+
+    // only opening the link does not keep a session alive, a logged in pioneer does
+    @Test
+    void onlyLoggedInUseKeepsTheSession(@TempDir Path dir) throws Exception {
+        PlanSessions sessions = new PlanSessions(dir.toString(), 0, 180, 100);
+        PlanSession visited = sessions.create("secret", world().toJson());
+        PlanSession used = sessions.create("secret", world().toJson());
+        sessions.saveAndUnload();
+        String old = java.time.Instant.now().minus(java.time.Duration.ofDays(200)).toString();
+        for (PlanSession s : List.of(visited, used)) {
+            Path file = dir.resolve(s.getId() + ".json");
+            Files.writeString(file, Files.readString(file)
+                    .replaceAll("\"lastUsed\"\s*:\s*\"[^\"]+\"", "\"lastUsed\":\"" + old + "\"")
+                    .replaceAll("\"lastAccess\"\s*:\s*\"[^\"]+\"", "\"lastAccess\":\"" + old + "\""));
+            Files.setLastModifiedTime(file, java.nio.file.attribute.FileTime.from(java.time.Instant.parse(old)));
+        }
+        PlanSessions restarted = new PlanSessions(dir.toString(), 0, 180, 100);
+        // somebody only opens the link of the first one (login page), logs in to the second one and leaves
+        assertNotNull(restarted.find(visited.getId()));
+        PlanSession loaded = restarted.find(used.getId());
+        PlanSession.Member member = loaded.join("Georg", new Recorder());
+        loaded.leave(member);
+        assertEquals(java.time.LocalDate.now().plusDays(180), restarted.deleteDate(loaded));
+        restarted.saveAndUnload();
+        restarted.deleteOld();
+        assertFalse(Files.exists(dir.resolve(visited.getId() + ".json")), "only visited: deleted");
+        assertTrue(Files.exists(dir.resolve(used.getId() + ".json")), "logged in: kept");
+    }
 }

@@ -49,7 +49,8 @@ public class FactoryGraph extends ReactAdapterComponent implements HasSize {
     // are not stored, they follow from what is missing / left
     // transport = belts / pipes needed per tier (shown when hovering the connection)
     public record Edge(String id, String kind, String from, String to, String resource, String name, String icon,
-                       String label, boolean fluid, List<TransportRow> transport, boolean selected, boolean problem) {
+                       String label, boolean fluid, List<TransportRow> transport, boolean selected, boolean problem,
+                       String color) {  // color = pipe color of a fluid (null for items)
     }
 
     // e.g. "Mk.1", 2 (belts), "75 %", best = smallest tier where one belt / pipe is enough

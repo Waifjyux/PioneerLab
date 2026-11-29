@@ -92,7 +92,7 @@ class SelectionBar extends Div {
 
     private Button deleteButton(Runnable action) {
         Button delete = new Button(VaadinIcon.TRASH.create(), e -> action.run());
-        delete.addThemeVariants(ButtonVariant.LUMO_ERROR, ButtonVariant.LUMO_TERTIARY);
+        delete.addThemeVariants(ButtonVariant.LUMO_ERROR, ButtonVariant.LUMO_TERTIARY, ButtonVariant.LUMO_ICON);
         delete.setTooltipText("Remove (Delete key)");
         return delete;
     }
@@ -138,23 +138,24 @@ class SelectionBar extends Div {
                         + "goes to the output port (bottom). Only now, later changes are not connected by themselves.");
                 add(ports);
             }
-            add(buildCostButton(() -> {
+        }
+        Div tools = tools();
+        if (!factory.getMachines().isEmpty()) {
+            tools.add(buildCostButton(() -> {
                 Factory live = state.getFactory();
                 return new BuildCostDialog(live.getName() == null || live.getName().isBlank() ? "Factory" : live.getName(),
                         live.getMachines());
             }));
             if (factory.hasPorts()) {
-                Button remove = new Button("Remove ports", VaadinIcon.UNLINK.create(), e -> {
+                tools.add(tool(VaadinIcon.UNLINK, "Remove ports: every belt to / from the factory ports (input and output)", () -> {
                     int removed = state.getFactory().removePorts();
                     Notifications.info(removed + " port belt" + (removed > 1 ? "s" : "") + " removed");
                     state.dataChanged();
-                });
-                remove.addThemeVariants(ButtonVariant.LUMO_TERTIARY);
-                remove.setTooltipText("Removes every belt to / from the factory ports (input and output)");
-                add(remove);
+                }));
             }
         }
-        add(deleteButton(() -> deleteFactories(state, List.of(state.getSelectedFactoryIndex()))));
+        tools.add(deleteButton(() -> deleteFactories(state, List.of(state.getSelectedFactoryIndex()))));
+        add(tools);
     }
 
     static void deleteFactories(CalculatorState state, List<Integer> indices) {
@@ -196,11 +197,14 @@ class SelectionBar extends Div {
         IntegerField quantity = quantityField(machine);
         add(quantity);
         add(balanceButton(machine, quantity, clock));
-        add(duplicateButton());
-        add(deleteButton(() -> {
-            state.getFactory().removeMachine(machine.getId());
-            state.dataChanged();
-        }));
+        Div tools = tools();
+        tools.add(duplicateButton(), buildCostButton(() -> new BuildCostDialog(
+                live(machine).getQuantity() + "× " + type.getMachine().getName(), List.of(live(machine)))),
+                deleteButton(() -> {
+                    state.getFactory().removeMachine(machine.getId());
+                    state.dataChanged();
+                }));
+        add(tools);
     }
 
     // ---------- Several machines ----------
@@ -222,26 +226,39 @@ class SelectionBar extends Div {
             count.addClassName("pl-selection-hint");
             add(count);
         }
-        add(hint, duplicateButton(), buildCostButton(() -> new BuildCostDialog(
+        Div tools = tools();
+        tools.add(duplicateButton(), buildCostButton(() -> new BuildCostDialog(
                 state.getSelectedMachines().size() + " machines", state.getSelectedMachines())), deleteButton(() -> {
             machines.forEach(m -> state.getFactory().removeMachine(m.getId()));
             state.dataChanged();
         }));
+        add(hint, tools);
+    }
+
+    // ---------- Tools: small icon buttons at the right end of every bar (duplicate, build cost, ports, delete) ----------
+    // the settings of what is selected stay in front, the tools look the same in every bar (less clutter)
+
+    private static Div tools() {
+        Div tools = new Div();
+        tools.addClassName("pl-bar-tools");
+        return tools;
+    }
+
+    private static Button tool(VaadinIcon icon, String tooltip, Runnable action) {
+        Button button = new Button(icon.create(), e -> action.run());
+        button.addThemeVariants(ButtonVariant.LUMO_TERTIARY, ButtonVariant.LUMO_ICON);
+        button.setTooltipText(tooltip);
+        button.setAriaLabel(tooltip);
+        return button;
     }
 
     // what the machines cost to build, as a dialog (built when clicked, so it shows the current machines)
     private static Button buildCostButton(java.util.function.Supplier<BuildCostDialog> dialog) {
-        Button button = new Button("Build cost", VaadinIcon.HAMMER.create(), e -> dialog.get().open());
-        button.addThemeVariants(ButtonVariant.LUMO_TERTIARY);
-        button.setTooltipText("Which parts you need to place these buildings, step by step and in total");
-        return button;
+        return tool(VaadinIcon.HAMMER, "Build cost: which parts you need to place these buildings", () -> dialog.get().open());
     }
 
     private Button duplicateButton() {
-        Button button = new Button("Duplicate", VaadinIcon.COPY_O.create(), e -> duplicate.run());
-        button.addThemeVariants(ButtonVariant.LUMO_TERTIARY);
-        button.setTooltipText("Copy with the belts between them, next to the original (Ctrl+D)");
-        return button;
+        return tool(VaadinIcon.COPY_O, "Duplicate with the belts between them, next to the original (Ctrl+D)", duplicate);
     }
 
     static boolean needsQuality(Machines type) {
@@ -357,7 +374,8 @@ class SelectionBar extends Div {
         clock.setSuffixComponent(new Span("%"));
         clock.setMin(FactoryMachine.MIN_CLOCK_SPEED * 100);
         clock.setMax(FactoryMachine.MAX_CLOCK_SPEED * 100);
-        clock.setWidth("110px");
+        clock.setStepButtonsVisible(true);
+        clock.setWidth("150px");
         clock.setTooltipText("Clock speed 1 – 250 %");
         clock.setValue(clockPercent(machine));
         clock.addValueChangeListener(e -> {
@@ -558,7 +576,8 @@ class SelectionBar extends Div {
         amount.setSuffixComponent(new Span(Format.unit(resource)));
         amount.setMin(0.01);
         amount.setMax(de.waifjyux.satisfactorycalculator.backend.ui.SaveLimits.MAX_AMOUNT);
-        amount.setWidth("150px");
+        amount.setStepButtonsVisible(true);
+        amount.setWidth("190px");
         amount.setValue(round(connection.amountPerMinute()));
         amount.addValueChangeListener(e -> {
             if (!e.isFromClient()) {
@@ -590,10 +609,12 @@ class SelectionBar extends Div {
         max.setTooltipText("Everything the source has left, also if the target needs less");
         max.addThemeVariants(ButtonVariant.LUMO_TERTIARY);
 
-        add(title(resource.getDisplayName()), amount, max, deleteButton(() -> {
+        Div tools = tools();
+        tools.add(deleteButton(() -> {
             state.getFactory().disconnect(state.getSelectedConnection());
             state.dataChanged();
-        }), transportOverview);
+        }));
+        add(title(resource.getDisplayName()), amount, max, tools, transportOverview);
         updateTransport();
     }
 
@@ -609,7 +630,8 @@ class SelectionBar extends Div {
         amount.setSuffixComponent(new Span(Format.unit(resource)));
         amount.setMin(0.01);
         amount.setMax(de.waifjyux.satisfactorycalculator.backend.ui.SaveLimits.MAX_AMOUNT);
-        amount.setWidth("150px");
+        amount.setStepButtonsVisible(true);
+        amount.setWidth("190px");
         amount.setValue(round(link.amountPerMinute()));
         amount.addValueChangeListener(e -> {
             if (!e.isFromClient()) {
@@ -641,10 +663,12 @@ class SelectionBar extends Div {
         max.setTooltipText("Everything the factory has left, also if the other one needs less");
         max.addThemeVariants(ButtonVariant.LUMO_TERTIARY);
 
-        add(title(resource.getDisplayName()), route, amount, max, deleteButton(() -> {
+        Div tools = tools();
+        tools.add(deleteButton(() -> {
             state.getSave().unlink(state.getSelectedLink());
             state.dataChanged();
-        }), transportOverview);
+        }));
+        add(title(resource.getDisplayName()), route, amount, max, tools, transportOverview);
         updateTransport();
     }
 

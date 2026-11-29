@@ -714,7 +714,8 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
         return new FactoryGraph.Edge(linkId(l), "link", "f:" + l.fromFactory(), "f:" + l.toFactory(),
                 l.resource().name(), l.resource().getDisplayName(), Icons.url(l.resource()),
                 Format.perMinute(l.resource(), l.amountPerMinute()), l.resource().isFluid(),
-                transport(l.resource(), l.amountPerMinute()), l.equals(state.getSelectedLink()), over);
+                transport(l.resource(), l.amountPerMinute()), l.equals(state.getSelectedLink()), over,
+                Icons.pipeColor(l.resource()));
     }
 
     private FactoryGraph.MachineNode node(int index, Factory factory, FactoryMachine machine, GameSettings settings) {
@@ -802,7 +803,7 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
         return new FactoryGraph.Edge(edgeId(index, c), kind, machineId(index, c.fromMachineId()), machineId(index, c.toMachineId()),
                 c.resource().name(), c.resource().getDisplayName(), Icons.url(c.resource()),
                 Format.perMinute(c.resource(), c.amountPerMinute()), c.resource().isFluid(),
-                transport(c.resource(), c.amountPerMinute()), selected, mismatch);
+                transport(c.resource(), c.amountPerMinute()), selected, mismatch, Icons.pipeColor(c.resource()));
     }
 
     // belts / pipes needed for an amount, per tier

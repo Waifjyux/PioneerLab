@@ -115,10 +115,14 @@ class CalculatorState {
     // ---------- Access ----------
 
     // settings menu: official game pictures instead of the drawn icons (remembered in the browser, see TopBar);
-    // one choice for the whole browser session (own world and sessions)
+    // one choice for the whole browser session (own world and sessions); default = game pictures when installed
     static boolean gamePicturesOfSession() {
         VaadinSession session = VaadinSession.getCurrent();
-        return session != null && Boolean.TRUE.equals(session.getAttribute(GAME_PICTURES));
+        if (session == null) {
+            return false;
+        }
+        Object chosen = session.getAttribute(GAME_PICTURES);
+        return chosen == null ? Icons.gamePicturesAvailable() : Boolean.TRUE.equals(chosen);
     }
 
     boolean isGamePictures() {

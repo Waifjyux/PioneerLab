@@ -78,7 +78,7 @@ class PlanTogetherDialog extends Dialog {
         takeWorld.setValue(factories > 0);
         takeWorld.setVisible(factories > 0);
 
-        Paragraph keep = new Paragraph("The session stays on the server until nobody opened it for half a year. Your own "
+        Paragraph keep = new Paragraph("The session stays on the server until nobody logged in to it for half a year. Your own "
                 + "world stays as it is.");
         keep.addClassName("pl-dialog-hint");
 
@@ -101,8 +101,9 @@ class PlanTogetherDialog extends Dialog {
             FactorySave world = takeWorld.getValue() ? state.getSave() : new FactorySave("Our world");
             try {
                 PlanSession plan = sessions.create(password.getValue(), world.toJson());
-                // the host is logged in right away
+                // the host is logged in right away (and remembered in this browser like a join)
                 CalculatorState.joinPlan(plan, name.getValue());
+                PlanLogin.remember(this, plan.getId(), name.getValue().trim(), password.getValue());
                 UI.getCurrent().getPage().setLocation("/" + plan.getId());
             } catch (PlanSessions.FullException ex) {
                 Notifications.error(ex.getMessage());
@@ -177,17 +178,32 @@ class PlanTogetherDialog extends Dialog {
                 + "Undo (Ctrl+Z) takes back the last change of anybody.");
         hint.addClassName("pl-dialog-hint");
 
+        // when the session is deleted: half a year after the last use by a logged in pioneer
+        String until = sessions.deleteDate(plan).format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy", java.util.Locale.ENGLISH));
+        Span kept = new Span(VaadinIcon.CLOCK.create(), new Span("Kept until " + until + ". Every time somebody "
+                + "is logged in here it starts again (" + sessions.deleteDays() + " days)."));
+        kept.addClassName("pl-plan-kept");
+
         Button leave = new Button("Leave session", VaadinIcon.SIGN_OUT.create(), e -> {
             state.leavePlan();
             UI.getCurrent().getPage().setLocation("/");
         });
         leave.addThemeVariants(ButtonVariant.LUMO_TERTIARY);
-        leave.setTooltipText("Back to your own world. With the link and the password you can come back any time.");
-        getFooter().add(leave);
+        leave.setTooltipText("Back to your own world. Name and password stay remembered in this browser (if you "
+                + "kept that checked), with the link you only confirm your name next time.");
+        Button forget = new Button("Leave and forget", VaadinIcon.ERASER.create(), e -> {
+            PlanLogin.remember(this, plan.getId(), null, null);
+            state.leavePlan();
+            UI.getCurrent().getPage().setLocation("/");
+        });
+        forget.addThemeVariants(ButtonVariant.LUMO_TERTIARY, ButtonVariant.LUMO_ERROR);
+        forget.setTooltipText("Leave and remove the saved name and password of this session from this browser "
+                + "(e.g. on a shared computer). The session itself stays.");
+        getFooter().add(forget, leave);
 
         Span who = new Span("In the session now");
         who.addClassName("pl-settings-label");
-        Div content = new Div(linkRow, id, who, members, hint);
+        Div content = new Div(linkRow, id, who, members, hint, kept);
         content.addClassName("pl-plan-form");
         return content;
     }

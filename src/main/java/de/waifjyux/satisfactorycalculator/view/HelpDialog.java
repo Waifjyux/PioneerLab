@@ -8,6 +8,7 @@ import com.vaadin.flow.component.html.AnchorTarget;
 import com.vaadin.flow.component.html.Div;
 import com.vaadin.flow.component.html.Span;
 import com.vaadin.flow.component.icon.VaadinIcon;
+import de.waifjyux.satisfactorycalculator.backend.resource.Resource;
 import de.waifjyux.satisfactorycalculator.backend.ui.FactorySave;
 
 /**
@@ -17,8 +18,9 @@ class HelpDialog extends Dialog {
 
     private static final String EXAMPLE = "/examples/starter-world.json";
 
-    HelpDialog(CalculatorState state) {
-        setHeaderTitle("How PioneerLab works");
+    // setup = the top bar on the first visit (shows theme + icon choice at the top), null behind the "?"
+    HelpDialog(CalculatorState state, TopBar setup) {
+        setHeaderTitle(setup != null ? "Welcome to PioneerLab" : "How PioneerLab works");
         setWidth("640px");
         setMaxWidth("95vw");
         addClassName("pl-help");
@@ -59,6 +61,9 @@ class HelpDialog extends Dialog {
                 key("Drag empty space", "move around"));
         keys.addClassName("pl-help-keys");
 
+        if (setup != null) {
+            add(firstSetup(state, setup));
+        }
         add(steps, colors, keys);
 
         Anchor privacy = new Anchor("privacy", "Privacy");
@@ -98,6 +103,122 @@ class HelpDialog extends Dialog {
         // show all of it (the graph keeps the view otherwise), after the new model is drawn
         com.vaadin.flow.component.UI.getCurrent().getPage()
                 .executeJs("setTimeout(() => window.dispatchEvent(new Event('pl-fit-view')), 150)");
+    }
+
+    // ---------- First visit: theme + icon style ----------
+
+    // samples on the icon cards: 2 items + 2 machines
+    private static final Resource[] SAMPLE_ITEMS = {Resource.IRON_PLATE, Resource.MOTOR};
+    private static final String[] SAMPLE_MACHINES = {"SMELTER", "CONSTRUCTOR"};
+
+    // drawn machine icons like in the graph (machine-icons.tsx: colored box, white glyph at 62 %)
+    private static final java.util.Map<String, String> DRAWN_MACHINES = java.util.Map.of(
+            "SMELTER", machineSvg("#d35a2f",
+                    "<path fill='#fff' d='M12 2c1 4 6 6 6 12a6 6 0 0 1-12 0c0-3 2-5 3-6 0 2 1 3 2 3 0-4-1.2-6 1-9z'/>"),
+            "CONSTRUCTOR", machineSvg("#e0a030",
+                    "<circle cx='12' cy='12' r='7.5' fill='none' stroke='#fff' stroke-width='4' stroke-dasharray='2.95 2.95'/>"
+                            + "<circle cx='12' cy='12' r='6' fill='#fff'/><circle cx='12' cy='12' r='2.4' fill='rgba(0,0,0,0.45)'/>"));
+
+    private static String machineSvg(String color, String glyph) {
+        String svg = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'>"
+                + "<rect width='24' height='24' rx='4' fill='" + color + "'/>"
+                + "<rect y='22' width='24' height='2' fill='rgba(0,0,0,0.25)'/>"
+                + "<g transform='translate(4.56 4.56) scale(0.62)'>" + glyph + "</g></svg>";
+        return "data:image/svg+xml;base64," + java.util.Base64.getEncoder().encodeToString(svg.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    }
+
+    // "Make it yours": two choices as cards, they change the page right away (same as the settings menu)
+    private static Div firstSetup(CalculatorState state, TopBar topBar) {
+        Div dark = card("Dark", swatch("pl-first-swatch-dark"));
+        Div light = card("Light", swatch("pl-first-swatch-light"));
+        Div drawn = card("PioneerLab", samples(Icons::drawnUrl, DRAWN_MACHINES::get));
+        Div game = card("From the game", samples(r -> "icons/official/resources/" + r.name() + ".png",
+                m -> "icons/official/machines/" + m + ".png"));
+        boolean available = Icons.gamePicturesAvailable();
+        Runnable mark = () -> {
+            active(dark, !topBar.isLight());
+            active(light, topBar.isLight());
+            active(drawn, !state.isGamePictures());
+            active(game, state.isGamePictures());
+        };
+        dark.addClickListener(e -> { topBar.setLight(false, true); mark.run(); });
+        light.addClickListener(e -> { topBar.setLight(true, true); mark.run(); });
+        drawn.addClickListener(e -> { topBar.setGamePictures(false); mark.run(); });
+        if (available) {
+            game.addClickListener(e -> { topBar.setGamePictures(true); mark.run(); });
+            game.getElement().setAttribute("title", "Item icons and building pictures from Satisfactory (© Coffee Stain Studios)");
+        } else {
+            game.addClassName("pl-first-disabled");
+            game.getElement().setAttribute("title", "The game pictures are not installed on this server");
+        }
+        drawn.getElement().setAttribute("title", "Simple drawn icons");
+        mark.run();
+
+        Span title = new Span("Make it yours");
+        title.addClassName("pl-help-title");
+        Span hint = new Span("You can change both later with the gear in the top right corner.");
+        hint.addClassName("pl-first-hint");
+        Div box = new Div(title, choice("Theme", dark, light), choice("Icons", game, drawn), hint);
+        box.addClassName("pl-first");
+        return box;
+    }
+
+    private static Div choice(String label, Div first, Div second) {
+        Span name = new Span(label);
+        name.addClassName("pl-first-label");
+        Div cards = new Div(first, second);
+        cards.addClassName("pl-first-cards");
+        Div row = new Div(name, cards);
+        row.addClassName("pl-first-row");
+        return row;
+    }
+
+    private static Div card(String label, com.vaadin.flow.component.Component picture) {
+        Span name = new Span(label);
+        name.addClassName("pl-first-name");
+        Div card = new Div(picture, name);
+        card.addClassName("pl-first-card");
+        card.getElement().setAttribute("role", "button");
+        card.getElement().setAttribute("tabindex", "0");
+        // Enter / Space like a button
+        card.getElement().executeJs("this.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') "
+                + "{ e.preventDefault(); this.click(); } })");
+        return card;
+    }
+
+    private static void active(Div card, boolean on) {
+        card.getElement().getClassList().set("pl-first-active", on);
+        card.getElement().setAttribute("aria-pressed", String.valueOf(on));
+    }
+
+    private static Span swatch(String className) {
+        Span bar = new Span();
+        bar.addClassName("pl-first-swatch-bar");
+        Span box = new Span();
+        box.addClassName("pl-first-swatch-box");
+        Span swatch = new Span(bar, box);
+        swatch.addClassNames("pl-first-swatch", className);
+        return swatch;
+    }
+
+    private static Div samples(java.util.function.Function<Resource, String> item, java.util.function.Function<String, String> machine) {
+        Div icons = new Div();
+        icons.addClassName("pl-first-samples");
+        for (Resource r : SAMPLE_ITEMS) {
+            icons.add(sample(item.apply(r), r.getDisplayName()));
+        }
+        for (String m : SAMPLE_MACHINES) {
+            icons.add(sample(machine.apply(m), m));
+        }
+        return icons;
+    }
+
+    private static com.vaadin.flow.component.html.Image sample(String url, String alt) {
+        com.vaadin.flow.component.html.Image image = new com.vaadin.flow.component.html.Image(url, alt);
+        image.setWidth("30px");
+        image.setHeight("30px");
+        image.addClassName("pl-first-sample");
+        return image;
     }
 
     private static Div step(VaadinIcon icon, String title, String text) {

@@ -74,7 +74,7 @@ type MachineData = {
 type TransportRow = { name: string; count: number; utilization: string; best: boolean };
 type ModelEdge = {
     id: string; kind: 'belt' | 'link' | 'feed' | 'collect'; from: string; to: string; resource: string; name: string; icon: string; label: string; fluid: boolean;
-    transport: TransportRow[]; selected: boolean; problem: boolean;
+    transport: TransportRow[]; selected: boolean; problem: boolean; color: string | null;
 };
 type PaletteEntry = { type: string; name: string; category: string };
 // Plan together: somebody else changed this node just now (key = unique per change)
@@ -101,7 +101,7 @@ type FactoryFlowNode = Node<FactoryData, 'factory'>;
 type MachineFlowNode = Node<MachineData, 'machine'>;
 type FlowNode = FactoryFlowNode | MachineFlowNode;
 // port = feed / collect belt between a factory port and a machine (thin, dashed, no label)
-type BeltData = { label: string; name: string; icon: string; fluid: boolean; problem: boolean; hovered: boolean;
+type BeltData = { label: string; name: string; icon: string; fluid: boolean; color?: string | null; problem: boolean; hovered: boolean;
     transport: TransportRow[]; port?: 'feed' | 'collect' };
 type BeltFlowEdge = Edge<BeltData, 'belt'>;
 type LinkFlowEdge = Edge<BeltData, 'link'>;
@@ -300,8 +300,10 @@ const LANE_SPREAD = 22;  // same for the lane between two columns (gap 60 px)
 // where a belt starts / ends (from React Flow), reported by every BeltEdge
 type BeltGeometry = { sx: number; sy: number; tx: number; ty: number; source: string; target: string;
     sourceHandle: string; targetHandle: string; drop: number };
-// adjacent = target in the next row: one sideways part in the gap between (mid). Else below -> lane -> above.
-type BeltRoute = { adjacent: boolean; mid: number; below: number; lane: number; above: number };
+// adjacent = target in the next row: one sideways part in the gap between (mid). Else below -> lane -> above,
+// unless the cells straight down are free (straight): 'source' = down in the column of the source and sideways in the
+// gap above the target, 'target' = sideways in the gap below the source and down in the column of the target.
+type BeltRoute = { adjacent: boolean; straight: 'none' | 'source' | 'target'; mid: number; below: number; lane: number; above: number };
 type BeltLanes = { report: (id: string, geometry: BeltGeometry | null) => void; routes: Map<string, BeltRoute> };
 const BeltLanesContext = createContext<BeltLanes | null>(null);
 
@@ -321,7 +323,14 @@ function baseRoute(g: BeltGeometry, positions: Map<string, { x: number; y: numbe
         lane = Math.floor(g.sx / CELL_WIDTH) * CELL_WIDTH + (g.tx >= g.sx ? CELL_WIDTH : 0);
     }
     const mid = source && target && Math.abs(source.y + CELL_HEIGHT - target.y) < 1 ? target.y : (g.sy + g.ty) / 2;
-    return { adjacent, mid, below, lane, above };
+    let straight: BeltRoute['straight'] = 'none';
+    if (!adjacent && source && target && target.y > source.y + CELL_HEIGHT - 1) {
+        // a column is free when no machine stands in it in the rows between source and target
+        const free = (x: number) => ![...positions].some(([id, p]) => id.startsWith('m:') && Math.abs(p.x - x) < CELL_WIDTH / 2
+            && p.y > source.y + 1 && p.y < target.y - 1);
+        straight = free(source.x) ? 'source' : free(target.x) ? 'target' : 'none';
+    }
+    return { adjacent, straight, mid, below, lane, above };
 }
 
 // Sorts the belts of every gap / lane into tracks: parts that overlap get different tracks, belts from the same
@@ -350,6 +359,10 @@ function planBelts(geometries: Map<string, BeltGeometry>, positions: Map<string,
         const span = (a: number, b: number) => ({ lo: Math.min(a, b), hi: Math.max(a, b) });
         if (r.adjacent) {
             add(`h${Math.round(r.mid)}`, { id, field: 'mid', group: out, ...span(g.sx, g.tx) });
+        } else if (r.straight === 'source') {
+            add(`h${Math.round(r.above)}`, { id, field: 'above', group: into, ...span(g.sx, g.tx) });
+        } else if (r.straight === 'target') {
+            add(`h${Math.round(r.below)}`, { id, field: 'below', group: out, ...span(g.sx, g.tx) });
         } else {
             add(`h${Math.round(r.below)}`, { id, field: 'below', group: out, ...span(g.sx, r.lane) });
             add(`v${Math.round(r.lane)}`, { id, field: 'lane', group: out, ...span(r.below, r.above) });
@@ -404,6 +417,10 @@ function beltPoints(route: BeltRoute, sx: number, sy: number, tx: number, ty: nu
         return Math.abs(tx - sx) < 1 ? [[sx, sy], [tx, ty]] : [[sx, sy], [sx, route.mid], [tx, route.mid], [tx, ty]];
     }
     const { below, lane, above } = route;
+    if (route.straight !== 'none') {
+        const y = route.straight === 'source' ? above : below;
+        return Math.abs(tx - sx) < 1 ? [[sx, sy], [tx, ty]] : [[sx, sy], [sx, y], [tx, y], [tx, ty]];
+    }
     return [[sx, sy], [sx, below], [lane, below], [lane, above], [tx, above], [tx, ty]];
 }
 
@@ -443,11 +460,13 @@ function BeltEdge(props: EdgeProps<BeltFlowEdge>) {
     const path = beltPath(beltPoints(route, sourceX, sourceY, targetX, targetY), data?.fluid ? 12 : 0);
     const kind = `${data?.fluid ? 'pl-pipe' : 'pl-belt'} ${data?.port ? 'pl-port-belt' : ''}`;
     const state = `${selected ? 'pl-selected' : ''} ${data?.problem ? 'pl-problem' : ''}`;
+    // pipes in the color of what flows through them (css variable, see .pl-pipe)
+    const tint = data?.fluid && data.color ? ({ '--pl-pipe': data.color } as CSSProperties) : undefined;
     return (
         <>
-            <path d={path} className={`pl-line-base ${kind} ${state}`} />
-            <path d={path} className={`pl-line-top ${kind} ${state}`} />
-            <BaseEdge id={id} path={path} className={`pl-line-flow ${kind} ${state}`} interactionWidth={24} />
+            <path d={path} className={`pl-line-base ${kind} ${state}`} style={tint} />
+            <path d={path} className={`pl-line-top ${kind} ${state}`} style={tint} />
+            <BaseEdge id={id} path={path} className={`pl-line-flow ${kind} ${state}`} style={tint} interactionWidth={24} />
             <EdgeLabelRenderer>
                 {/* label next to the belt, not on top of it (feed / collect belts: the port chip shows the amount) */}
                 {!data?.port && (
@@ -536,7 +555,7 @@ function toNodes(model: Model): FlowNode[] {
 function toEdges(model: Model, hovered: string | null): FlowEdge[] {
     const sinks = new Set(model.machines.filter((m) => m.acceptsAnyItem).map((m) => `m:${m.factory}:${m.id}`));
     return model.edges.map((e) => {
-        const data = { label: e.label, name: e.name, icon: e.icon, fluid: e.fluid, problem: e.problem,
+        const data = { label: e.label, name: e.name, icon: e.icon, fluid: e.fluid, color: e.color, problem: e.problem,
             hovered: e.id === hovered, transport: e.transport };
         if (e.kind === 'link') {
             return { id: e.id, type: 'link' as const, source: e.from, target: e.to, sourceHandle: FOUT + e.resource,

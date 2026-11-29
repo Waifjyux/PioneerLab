@@ -76,12 +76,15 @@ final class LegalPages {
                     + "password (as plain text, so do not use a real password) and the time of the last visit are "
                     + "stored as a file on this server, so everybody with the link and the password can work on it. "
                     + "The names you type in are only shown to the others while you are in the session and are not "
-                    + "stored in the file. A session is deleted when nobody opened it for half a year (180 days). "
+                    + "stored in the file. A session is deleted when nobody logged in to it for half a year (180 days, only opening the link does not count). "
                     + "Legal basis: Art. 6 (1) (b) GDPR (the service you asked for)."));
 
             page.add(new H2("In your browser"));
-            page.add(new Paragraph("Light / dark mode and whether you have seen the help are stored in the local storage "
-                    + "of your browser. They never leave your device and can be deleted in the browser settings "
+            page.add(new Paragraph("Light / dark mode, the icon style and whether you have seen the help are stored in "
+                    + "the local storage of your browser. If you keep \"Remember name and password\" checked when you "
+                    + "join a Plan together session, your name and the session password are stored there too, so you "
+                    + "do not have to type them again (\"Leave and forget\" in the session removes them). They are only "
+                    + "sent when you open that session again and can be deleted in the browser settings "
                     + "(§ 25 (2) TDDDG)."));
 
             page.add(new H2("Links"));

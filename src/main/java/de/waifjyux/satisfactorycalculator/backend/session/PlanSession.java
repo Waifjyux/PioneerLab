@@ -87,7 +87,8 @@ public class PlanSession {
     private final String id;
     private final String password;
     private final Instant created;
-    private Instant lastAccess;
+    private Instant lastAccess;  // any access (also only opening the link): keeps it in memory
+    private Instant lastUsed;    // a logged in pioneer was there / changed something: the half year counts from here
     private String json;
     private long version;
     private boolean dirty;
@@ -102,17 +103,18 @@ public class PlanSession {
         Instant since;
     }
 
-    PlanSession(String id, String password, Instant created, Instant lastAccess, String json) {
+    PlanSession(String id, String password, Instant created, Instant lastAccess, Instant lastUsed, String json) {
         this.id = id;
         this.password = password;
         this.created = created;
         this.lastAccess = lastAccess;
+        this.lastUsed = lastUsed;
         this.json = json;
     }
 
     static PlanSession create(String password, String json) {
         Instant now = Instant.now();
-        PlanSession session = new PlanSession(UUID.randomUUID().toString(), password, now, now, json);
+        PlanSession session = new PlanSession(UUID.randomUUID().toString(), password, now, now, now, json);
         session.dirty = true;
         return session;
     }
@@ -141,6 +143,11 @@ public class PlanSession {
         return lastAccess;
     }
 
+    // last time a logged in pioneer used the session (the file is deleted half a year after it)
+    public synchronized Instant getLastUsed() {
+        return lastUsed;
+    }
+
     synchronized boolean isDirty() {
         return dirty;
     }
@@ -158,6 +165,13 @@ public class PlanSession {
 
     synchronized void touch() {
         lastAccess = Instant.now();
+    }
+
+    // a logged in pioneer: join, open tab, change (not: only opening the link / the login page)
+    private void used() {
+        touch();
+        lastUsed = lastAccess;
+        dirty = true;  // written soon, the file time is set to lastUsed
     }
 
     // ---------- Login ----------
@@ -206,7 +220,7 @@ public class PlanSession {
         String clean = name.trim();
         Member member = new Member(clean.length() > MAX_NAME ? clean.substring(0, MAX_NAME) : clean, color, listener);
         members.add(member);
-        touch();
+        used();
         membersChanged();
         return member;
     }
@@ -217,7 +231,7 @@ public class PlanSession {
             return; // left the session already
         }
         member.views++;
-        touch();
+        used();
         if (member.views == 1) {
             membersChanged();
         }
@@ -308,8 +322,7 @@ public class PlanSession {
     private void set(String newJson) {
         json = newJson;
         version++;
-        dirty = true;
-        touch();
+        used();
     }
 
     private static void push(Deque<String> history, String state) {

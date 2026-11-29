@@ -383,21 +383,21 @@ factory-graph {
 }
 
 .pl-line-base.pl-pipe {
-    stroke: #0f2a40;
+    stroke: color-mix(in srgb, var(--pl-pipe, #2e74b0) 30%, #05070a);
     stroke-width: 14;
     stroke-linecap: round;
     stroke-linejoin: round;
 }
 
 .pl-line-top.pl-pipe {
-    stroke: #2e74b0;
+    stroke: var(--pl-pipe, #2e74b0);
     stroke-width: 9;
     stroke-linecap: round;
     stroke-linejoin: round;
 }
 
 .pl-graph .react-flow__edge-path.pl-line-flow.pl-pipe {
-    stroke: #a9d8ff;
+    stroke: color-mix(in srgb, var(--pl-pipe, #2e74b0) 35%, #fff);
     stroke-width: 2;
     stroke-dasharray: 8 4;
     animation: pl-flow 0.6s linear infinite;

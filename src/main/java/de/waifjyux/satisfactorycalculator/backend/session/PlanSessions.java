@@ -146,7 +146,16 @@ public class PlanSessions {
         }
     }
 
-    // sessions nobody opened for half a year are deleted
+    // the day the session is deleted if no logged in pioneer uses it before
+    public java.time.LocalDate deleteDate(PlanSession session) {
+        return session.getLastUsed().plus(deleteAfter).atZone(java.time.ZoneId.systemDefault()).toLocalDate();
+    }
+
+    public long deleteDays() {
+        return deleteAfter.toDays();
+    }
+
+    // sessions no logged in pioneer used for half a year are deleted (file time = last use, see write)
     @Scheduled(fixedDelay = 6 * 3600_000L, initialDelay = 60_000)
     public void deleteOld() {
         if (!Files.isDirectory(dir)) {
@@ -193,6 +202,7 @@ public class PlanSessions {
             root.put("password", session.getPassword());
             root.put("created", session.getCreated().toString());
             root.put("lastAccess", session.getLastAccess().toString());
+            root.put("lastUsed", session.getLastUsed().toString());
             root.set("save", MAPPER.readTree(session.getJson()));
             json = MAPPER.writeValueAsString(root);
         }
@@ -202,6 +212,9 @@ public class PlanSessions {
             Path temp = dir.resolve(session.getId() + ".json.tmp");
             Files.writeString(temp, json, StandardCharsets.UTF_8);
             Files.move(temp, file(session.getId()), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            // deleting old sessions goes by the file time: the last use by a logged in pioneer, not the last write
+            // (only opening the link writes the file on unload too, but must not keep the session alive)
+            Files.setLastModifiedTime(file(session.getId()), java.nio.file.attribute.FileTime.from(session.getLastUsed()));
             session.saved(version);
             return true;
         } catch (IOException | RuntimeException ex) {
@@ -214,8 +227,10 @@ public class PlanSessions {
         JsonNode root = MAPPER.readTree(Files.readString(file, StandardCharsets.UTF_8));
         Instant created = Instant.parse(root.path("created").asString());
         Instant lastAccess = Instant.parse(root.path("lastAccess").asString());
+        // files from before 0.1.2 final have no lastUsed: the last access counts
+        Instant lastUsed = root.hasNonNull("lastUsed") ? Instant.parse(root.path("lastUsed").asString()) : lastAccess;
         PlanSession session = new PlanSession(root.path("id").asString(), root.path("password").asString(),
-                created, lastAccess, MAPPER.writeValueAsString(root.path("save")));
+                created, lastAccess, lastUsed, MAPPER.writeValueAsString(root.path("save")));
         session.touch();
         return session;
     }

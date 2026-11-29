@@ -1276,3 +1276,171 @@ vaadin-popover.pl-settings-popover {
         gap: 6px;
     }
 }
+
+/* ---------- First visit: theme + icons in the help dialog (HelpDialog.firstSetup) ---------- */
+.pl-first {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-bottom: 18px;
+    padding: 12px 14px;
+    border-left: 3px solid var(--lumo-primary-color);
+    border-radius: 8px;
+    background: var(--lumo-contrast-5pct);
+}
+
+.pl-first-row {
+    display: grid;
+    grid-template-columns: 64px 1fr;
+    align-items: center;
+    gap: 12px;
+}
+
+.pl-first-label {
+    color: var(--lumo-secondary-text-color);
+    font-size: var(--lumo-font-size-s);
+}
+
+.pl-first-cards {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+}
+
+.pl-first-card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 8px 10px;
+    border: 2px solid var(--lumo-contrast-10pct);
+    border-radius: 8px;
+    background: var(--lumo-base-color);
+    cursor: pointer;
+    user-select: none;
+    transition: border-color 0.15s, background 0.15s;
+}
+
+.pl-first-card:hover {
+    border-color: var(--lumo-contrast-30pct);
+}
+
+.pl-first-card:focus-visible {
+    outline: 2px solid var(--lumo-primary-color);
+    outline-offset: 2px;
+}
+
+.pl-first-card.pl-first-active {
+    border-color: var(--lumo-primary-color);
+    background: var(--lumo-primary-color-10pct);
+}
+
+.pl-first-name {
+    font-weight: 600;
+}
+
+.pl-first-active .pl-first-name {
+    color: var(--lumo-primary-text-color);
+}
+
+.pl-first-card.pl-first-disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+.pl-first-samples {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 30px;
+}
+
+/* a tiny window in the colors of the theme (always the same, not following the current theme) */
+.pl-first-swatch {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    width: 46px;
+    height: 30px;
+    padding: 3px;
+    border-radius: 5px;
+    box-sizing: border-box;
+    flex: none;
+}
+
+.pl-first-swatch-bar {
+    height: 5px;
+    width: 60%;
+    border-radius: 2px;
+    background: #f2a33a;
+}
+
+.pl-first-swatch-box {
+    flex: 1;
+    width: 70%;
+    border-radius: 3px;
+}
+
+.pl-first-swatch-dark {
+    background: #1a1d22;
+    border: 1px solid #3a3f48;
+}
+
+.pl-first-swatch-dark .pl-first-swatch-box {
+    background: #262a32;
+}
+
+.pl-first-swatch-light {
+    background: #d3d7dd;
+    border: 1px solid #b9bec6;
+}
+
+.pl-first-swatch-light .pl-first-swatch-box {
+    background: #e4e7eb;
+}
+
+.pl-first-hint {
+    color: var(--lumo-secondary-text-color);
+    font-size: var(--lumo-font-size-xs);
+}
+
+@media (max-width: 600px) {
+    .pl-first-row {
+        grid-template-columns: 1fr;
+        gap: 4px;
+    }
+}
+
+.pl-first-sample {
+    object-fit: contain;
+}
+
+/* "Kept until ..." in the session dialog */
+.pl-plan-kept {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--lumo-secondary-text-color);
+    font-size: var(--lumo-font-size-xs);
+}
+
+.pl-plan-kept vaadin-icon {
+    width: 14px;
+    height: 14px;
+    flex: none;
+}
+
+/* tools at the right end of the selection bar: duplicate, build cost, ports, delete as one small icon group */
+.pl-bar-tools {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    margin-left: 4px;
+    padding-left: 8px;
+    border-left: 1px solid var(--pl-panel-border);
+}
+
+.pl-bar-tools vaadin-button {
+    margin: 0;
+}

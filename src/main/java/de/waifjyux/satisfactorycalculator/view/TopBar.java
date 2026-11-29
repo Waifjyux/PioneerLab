@@ -108,7 +108,7 @@ class TopBar extends Div {
         redo.setTooltipText("Redo (Ctrl+Y)");
         redo.addClickListener(e -> CalculatorView.history(state, true));
 
-        Button help = new Button(VaadinIcon.QUESTION_CIRCLE_O.create(), e -> new HelpDialog(state).open());
+        Button help = new Button(VaadinIcon.QUESTION_CIRCLE_O.create(), e -> new HelpDialog(state, null).open());
         help.addThemeVariants(ButtonVariant.LUMO_TERTIARY, ButtonVariant.LUMO_ICON);
         help.setTooltipText("How it works");
 
@@ -158,7 +158,8 @@ class TopBar extends Div {
                         + "localStorage.setItem('pl-help-seen', '1'); return !seen } catch (e) { return false }")
                 .then(Boolean.class, first -> {
                     if (Boolean.TRUE.equals(first)) {
-                        new HelpDialog(state).open();
+                        // first visit: the dialog also offers theme + icon style (same as the settings menu)
+                        new HelpDialog(state, this).open();
                     }
                 });
     }
@@ -197,7 +198,11 @@ class TopBar extends Div {
         }
     }
 
-    private void setLight(boolean light, boolean remember) {
+    boolean isLight() {
+        return light;
+    }
+
+    void setLight(boolean light, boolean remember) {
         this.light = light;
         String scheme = light ? "light" : "dark";
         UI.getCurrent().getPage().executeJs("""
@@ -246,7 +251,7 @@ class TopBar extends Div {
         title.addClassName("pl-settings-title");
         Div menu = new Div(title,
                 setting("Theme", darkChoice, lightChoice),
-                setting("Icons", drawnChoice, gameChoice), hint, saved);
+                setting("Icons", gameChoice, drawnChoice), hint, saved);
         menu.addClassName("pl-settings");
         popover.add(menu);
         return popover;
@@ -275,7 +280,7 @@ class TopBar extends Div {
         return image;
     }
 
-    private void setGamePictures(boolean game) {
+    void setGamePictures(boolean game) {
         state.setGamePictures(game);
         getElement().executeJs("try { localStorage.setItem('pl-icons', $0) } catch (e) {}", game ? "game" : "drawn");
         updateChoices();
