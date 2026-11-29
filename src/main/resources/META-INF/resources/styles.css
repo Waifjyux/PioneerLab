@@ -745,6 +745,37 @@ html.pl-light {
     color: var(--lumo-secondary-text-color);
 }
 
+/* needs / has left of a factory in the table: one line (cut), folded open one resource per line */
+.pl-amounts {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    min-width: 0;
+    cursor: pointer;
+}
+
+.pl-amounts-toggle {
+    flex-shrink: 0;
+    width: 10px;
+    color: var(--lumo-secondary-text-color);
+}
+
+.pl-amounts-list {
+    display: flex;
+    gap: 4px 14px;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
+    mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
+}
+
+.pl-amounts.pl-open .pl-amounts-list {
+    flex-direction: column;
+    -webkit-mask-image: none;
+    mask-image: none;
+}
+
 .pl-dialog-hint {
     display: block;
     margin: 4px 0 8px;
