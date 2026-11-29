@@ -10,15 +10,20 @@ import com.vaadin.flow.component.html.AnchorTarget;
 import com.vaadin.flow.component.html.Div;
 import com.vaadin.flow.component.html.Span;
 import com.vaadin.flow.component.icon.VaadinIcon;
+import com.vaadin.flow.component.popover.Popover;
+import com.vaadin.flow.component.popover.PopoverPosition;
+import com.vaadin.flow.component.popover.PopoverVariant;
 import de.waifjyux.satisfactorycalculator.Maintenance;
 import de.waifjyux.satisfactorycalculator.backend.ui.AppVersion;
 import de.waifjyux.satisfactorycalculator.backend.ui.Factory;
 import de.waifjyux.satisfactorycalculator.backend.ui.FactorySave;
 import de.waifjyux.satisfactorycalculator.backend.ui.GameSettings;
+import de.waifjyux.satisfactorycalculator.backend.resource.Resource;
 
 /**
- * Bar at the top: logo, world name, a few stats of the whole world (power, factories, buildings) and the
- * light / dark switch (remembered in the browser).
+ * Bar at the top: logo, world name, a few stats of the whole world (power, factories, buildings) and the settings
+ * button: a small menu in the corner with light / dark and the icon style (drawn icons or the game's pictures), both
+ * remembered in the browser (localStorage pl-theme / pl-icons).
  */
 class TopBar extends Div {
 
@@ -39,7 +44,11 @@ class TopBar extends Div {
     private final Span factories = stat();
     private final Span buildings = stat();
     private final Span alternates = stat();
-    private final Button theme = new Button();
+    private final Button settingsButton = new Button(VaadinIcon.COG_O.create());
+    private final Button darkChoice = new Button("Dark", VaadinIcon.MOON_O.create());
+    private final Button lightChoice = new Button("Light", VaadinIcon.SUN_O.create());
+    private final Button drawnChoice = new Button("PioneerLab");
+    private final Button gameChoice = new Button("Game");
     // announced maintenance: yellow "!" + countdown (Maintenance), checked once a minute by polling
     private final Span maintenance = new Span();
     private Maintenance.Announcement shownMaintenance;
@@ -77,8 +86,10 @@ class TopBar extends Div {
         version.addClassName("pl-topbar-badge");
         version.getElement().setAttribute("title", "Game data: Satisfactory 1.2");
 
-        theme.addThemeVariants(ButtonVariant.LUMO_TERTIARY, ButtonVariant.LUMO_ICON);
-        theme.addClickListener(e -> setLight(!light, true));
+        settingsButton.addThemeVariants(ButtonVariant.LUMO_TERTIARY, ButtonVariant.LUMO_ICON);
+        settingsButton.setTooltipText("Settings");
+        settingsButton.setAriaLabel("Settings");
+        Popover settingsMenu = settingsMenu();
 
         Anchor github = new Anchor(REPO, VaadinIcon.CODE.create());
         github.setTarget(AnchorTarget.BLANK);
@@ -98,13 +109,13 @@ class TopBar extends Div {
 
         maintenance.addClassName("pl-maintenance");
         maintenance.setVisible(false);
-        Div actions = new Div(maintenance, undo, redo, separator(), version, help, theme, github);
+        Div actions = new Div(maintenance, undo, redo, separator(), version, help, settingsButton, github);
         actions.addClassName("pl-topbar-actions");
 
-        add(brand, stats, actions);
+        add(brand, stats, actions, settingsMenu);
         state.addListener(this, change -> update());
         update();
-        updateThemeButton();
+        updateChoices();
     }
 
     @Override
@@ -116,6 +127,14 @@ class TopBar extends Div {
         // the theme the user chose last time in this browser
         getElement().executeJs("try { return localStorage.getItem('pl-theme') } catch (e) { return null }")
                 .then(String.class, value -> setLight("light".equals(value), false));
+        // the icon style chosen last time in this browser (the session keeps it too, e.g. after a reload)
+        getElement().executeJs("try { return localStorage.getItem('pl-icons') } catch (e) { return null }")
+                .then(String.class, value -> {
+                    if (value != null) {
+                        state.setGamePictures("game".equals(value) && Icons.gamePicturesAvailable());
+                        updateChoices();
+                    }
+                });
         // the help opens by itself on the first visit of a browser
         getElement().executeJs("try { const seen = localStorage.getItem('pl-help-seen'); "
                         + "localStorage.setItem('pl-help-seen', '1'); return !seen } catch (e) { return false }")
@@ -170,12 +189,85 @@ class TopBar extends Div {
                 html.style.colorScheme = $0;
                 if ($1) { try { localStorage.setItem('pl-theme', $0) } catch (e) {} }
                 """, scheme, remember);
-        updateThemeButton();
+        updateChoices();
     }
 
-    private void updateThemeButton() {
-        theme.setIcon(light ? VaadinIcon.MOON_O.create() : VaadinIcon.SUN_O.create());
-        theme.setTooltipText(light ? "Dark mode" : "Light mode");
+    // ---------- Settings menu ----------
+
+    // small menu below the settings button: theme + icon style, each as two buttons side by side
+    private Popover settingsMenu() {
+        Popover popover = new Popover();
+        popover.setTarget(settingsButton);
+        popover.setPosition(PopoverPosition.BOTTOM_END);
+        popover.addThemeVariants(PopoverVariant.LUMO_ARROW);
+        popover.setAriaLabel("Settings");
+        popover.addClassName("pl-settings-popover");
+
+        darkChoice.addClickListener(e -> setLight(false, true));
+        lightChoice.addClickListener(e -> setLight(true, true));
+
+        boolean available = Icons.gamePicturesAvailable();
+        drawnChoice.setIcon(preview(Icons.drawnUrl(Resource.IRON_PLATE)));
+        drawnChoice.getElement().setAttribute("title", "Simple drawn icons");
+        drawnChoice.addClickListener(e -> setGamePictures(false));
+        gameChoice.setIcon(preview("icons/official/resources/" + Resource.IRON_PLATE.name() + ".png"));
+        gameChoice.setEnabled(available);
+        gameChoice.getElement().setAttribute("title", available
+                ? "Item icons and building pictures from Satisfactory"
+                : "The game pictures are not installed on this server");
+        gameChoice.addClickListener(e -> setGamePictures(true));
+
+        Span hint = new Span(available
+                ? "Game: item icons and building pictures from Satisfactory (© Coffee Stain Studios)."
+                : "Game pictures are not installed on this server.");
+        hint.addClassName("pl-settings-hint");
+        Span saved = new Span("Saved in this browser.");
+        saved.addClassName("pl-settings-hint");
+
+        Span title = new Span("Settings");
+        title.addClassName("pl-settings-title");
+        Div menu = new Div(title,
+                setting("Theme", darkChoice, lightChoice),
+                setting("Icons", drawnChoice, gameChoice), hint, saved);
+        menu.addClassName("pl-settings");
+        popover.add(menu);
+        return popover;
+    }
+
+    private static Div setting(String label, Button first, Button second) {
+        Span name = new Span(label);
+        name.addClassName("pl-settings-label");
+        for (Button b : new Button[] {first, second}) {
+            b.addClassName("pl-seg");
+            b.addThemeVariants(ButtonVariant.LUMO_SMALL);
+        }
+        Div choices = new Div(first, second);
+        choices.addClassName("pl-seg-group");
+        Div row = new Div(name, choices);
+        row.addClassName("pl-settings-row");
+        return row;
+    }
+
+    // the iron plate in one style (fixed, it does not follow the current style)
+    private static Component preview(String url) {
+        com.vaadin.flow.component.html.Image image = new com.vaadin.flow.component.html.Image(url, "");
+        image.setWidth("20px");
+        image.setHeight("20px");
+        image.addClassName("pl-res-icon");
+        return image;
+    }
+
+    private void setGamePictures(boolean game) {
+        state.setGamePictures(game);
+        getElement().executeJs("try { localStorage.setItem('pl-icons', $0) } catch (e) {}", game ? "game" : "drawn");
+        updateChoices();
+    }
+
+    private void updateChoices() {
+        darkChoice.getElement().getClassList().set("pl-seg-active", !light);
+        lightChoice.getElement().getClassList().set("pl-seg-active", light);
+        drawnChoice.getElement().getClassList().set("pl-seg-active", !state.isGamePictures());
+        gameChoice.getElement().getClassList().set("pl-seg-active", state.isGamePictures());
     }
 
     private void update() {

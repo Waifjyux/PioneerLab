@@ -48,3 +48,6 @@ maintenance.txt
 ### Deployment ###
 .env
 data/
+
+### Game pictures (copyrighted, downloaded by scripts/fetch-official-icons.sh) ###
+src/main/resources/META-INF/resources/icons/official/

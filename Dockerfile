@@ -8,6 +8,10 @@ COPY mvnw pom.xml ./
 RUN sed -i 's/\r$//' mvnw && chmod +x mvnw && ./mvnw -q -B dependency:go-offline
 COPY package.json package-lock.json tsconfig.json types.d.ts vite.config.ts ./
 COPY src src
+# official game pictures for the "Game pictures" setting (not in the repo, see the script); the app also works without
+COPY scripts scripts
+RUN (command -v curl >/dev/null || (apt-get update && apt-get install -y --no-install-recommends curl)) \
+    && sh scripts/fetch-official-icons.sh || echo "game pictures not downloaded, only the drawn icons are offered"
 # the Vaadin plugin downloads its own node.js and builds the frontend bundle
 RUN ./mvnw -q -B -DskipTests package
 

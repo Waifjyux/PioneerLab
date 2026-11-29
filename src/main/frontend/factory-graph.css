@@ -333,6 +333,12 @@ factory-graph {
     object-fit: contain;
 }
 
+/* game picture of a building: transparent render, no rounded box, a soft shadow so it stands out */
+.pl-icon-game {
+    border-radius: 0;
+    filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.35));
+}
+
 .pl-icon-drawn {
     position: relative;
     display: flex;
@@ -669,7 +675,7 @@ factory-graph {
     }
 }
 
-/* feed / collect belts between the factory ports and the machines: thinner, dashed, no animation */
+/* feed / collect belts between the factory ports and the machines: thinner, dotted (same flow animation) */
 .pl-graph .pl-hidden-handle {
     opacity: 0;
     width: 1px;
@@ -688,6 +694,7 @@ factory-graph {
 
 .pl-graph .react-flow__edge-path.pl-line-flow.pl-port-belt {
     stroke: #8a6cff;
-    stroke-dasharray: 2 8;
+    /* the pattern must repeat every 12 px like pl-flow moves it, otherwise the dots jump at every loop */
+    stroke-dasharray: 2 10;
     opacity: 0.8;
 }

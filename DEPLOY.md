@@ -22,6 +22,14 @@ docker compose up -d --build
 The first build takes a few minutes (Maven and the frontend). Then open `https://<your domain>`.
 Logs: `docker compose logs -f pioneerlab`.
 
+## Game pictures
+
+The settings menu (gear in the top bar) can show the official Satisfactory item icons and building pictures instead
+of PioneerLab's drawn icons. These pictures are game assets (© Coffee Stain Studios) and are not in the repo: the
+Docker build downloads them with `scripts/fetch-official-icons.sh` (from the SatisfactoryTools repo on GitHub). If
+the download fails the build still works and only the drawn icons are offered. For local development run
+`sh scripts/fetch-official-icons.sh` once.
+
 ## Search engines and link previews
 
 The page carries a description, Open Graph tags (preview picture `social-preview.png` when the link is posted on

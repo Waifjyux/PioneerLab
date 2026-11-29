@@ -30,8 +30,9 @@ class CalculatorState {
     private static final int MAX_STEPS = 100;
     private static final int MAX_HISTORY_CHARS = 1_000_000;
 
-    // what changed, so the selection bar only rebuilds when the selection changes (keeps focus in its fields)
-    enum Change { DATA, SELECTION, SAVE }
+    // what changed, so the selection bar only rebuilds when the selection changes (keeps focus in its fields).
+    // DISPLAY = only how things are shown (icon style), everything that shows pictures is drawn again
+    enum Change { DATA, SELECTION, SAVE, DISPLAY }
 
     private FactorySave save;
     private Integer selectedFactoryIndex;     // factory of the selection (also set when a machine / connection is selected)
@@ -45,6 +46,8 @@ class CalculatorState {
     // machines clicked in the factory of the selection, newest first (Auto balance follows the last clicked neighbour)
     private final List<Integer> recentMachines = new ArrayList<>();
     private Integer recentFactory;
+    // settings menu: official game pictures instead of the drawn icons (remembered in the browser, see TopBar)
+    private boolean gamePictures;
 
     CalculatorState() {
         setSave(new FactorySave("My save"));
@@ -62,6 +65,13 @@ class CalculatorState {
     }
 
     // ---------- Access ----------
+
+    void setGamePictures(boolean gamePictures) {
+        if (this.gamePictures != gamePictures) {
+            this.gamePictures = gamePictures;
+            fire(Change.DISPLAY);
+        }
+    }
 
     GameSettings getSettings() {
         return save.getSettings();

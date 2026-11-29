@@ -1,6 +1,7 @@
 package de.waifjyux.satisfactorycalculator.view;
 
 import com.vaadin.flow.component.html.Image;
+import com.vaadin.flow.server.VaadinSession;
 import de.waifjyux.satisfactorycalculator.backend.machine.Machines;
 import de.waifjyux.satisfactorycalculator.backend.resource.Resource;
 
@@ -13,20 +14,48 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Pictures for resources and machines. A png in src/main/resources/META-INF/resources/icons/resources/<RESOURCE>.png
- * (or icons/machines/<MACHINE>.png) is used if it exists, otherwise resources get a drawn sprite: the shape comes from
- * the kind of part (ore, ingot, plate, rod, screw, wire, gear, chip, drop, gas, canister, ...), the color from the
- * material (iron, copper, ...). Parts without a matching shape get a hexagon with their initials.
+ * Pictures for resources and machines in two styles, chosen per visitor in the settings menu
+ * ({@link CalculatorState#isGamePictures()}):
+ * <ul>
+ * <li>drawn (default): resources get a drawn sprite, the shape comes from the kind of part (ore, ingot, plate, rod,
+ * screw, wire, gear, chip, drop, gas, canister, ...), the color from the material (iron, copper, ...). Parts without a
+ * matching shape get a hexagon with their initials. Machines are drawn by the client (machine-icons.tsx).</li>
+ * <li>game pictures: the official item icons and the transparent building renders of the build menu from
+ * META-INF/resources/icons/official/resources/&lt;RESOURCE&gt;.png and .../machines/&lt;MACHINE&gt;.png. They are game
+ * assets and not in the repo, scripts/fetch-official-icons.sh downloads them (the Dockerfile runs it). Missing
+ * pictures fall back to the drawn ones; without any the setting is not offered.</li>
+ * </ul>
  */
 final class Icons {
 
-    private static final Map<Resource, String> RESOURCE_URLS = new EnumMap<>(Resource.class);
+    private static final String OFFICIAL = "icons/official/";
+    private static final Map<Resource, String> DRAWN_URLS = new EnumMap<>(Resource.class);
+    private static final Map<Resource, String> OFFICIAL_URLS = new EnumMap<>(Resource.class);
 
-    // machines with a picture, the client draws an icon for all others (machine-icons.tsx)
-    static final List<String> MACHINE_IMAGES = Arrays.stream(Machines.values())
+    static {
+        for (Resource resource : Resource.values()) {
+            String file = OFFICIAL + "resources/" + resource.name() + ".png";
+            if (exists(file)) {
+                OFFICIAL_URLS.put(resource, file);
+            }
+        }
+    }
+
+    // machines with a game picture (the client draws an icon for all others)
+    private static final List<String> OFFICIAL_MACHINES = Arrays.stream(Machines.values())
             .map(Machines::name)
-            .filter(name -> exists("icons/machines/" + name + ".png"))
+            .filter(name -> exists(OFFICIAL + "machines/" + name + ".png"))
             .toList();
+
+    // true if the game pictures are installed on this server (otherwise the setting is not offered)
+    static boolean gamePicturesAvailable() {
+        return !OFFICIAL_URLS.isEmpty();
+    }
+
+    // machine names that have a game picture in the style of this visitor (empty = all drawn)
+    static List<String> machineImages() {
+        return gamePictures() ? OFFICIAL_MACHINES : List.of();
+    }
 
     // first match wins (checked against the lower case display name)
     private static final String[][] COLORS = {
@@ -52,7 +81,17 @@ final class Icons {
     };
 
     static String url(Resource resource) {
-        return RESOURCE_URLS.computeIfAbsent(resource, Icons::create);
+        String official = gamePictures() ? OFFICIAL_URLS.get(resource) : null;
+        return official != null ? official : drawnUrl(resource);
+    }
+
+    static synchronized String drawnUrl(Resource resource) {
+        return DRAWN_URLS.computeIfAbsent(resource, Icons::create);
+    }
+
+    // style of the current visitor (outside of a request, e.g. in tests: drawn)
+    private static boolean gamePictures() {
+        return VaadinSession.getCurrent() != null && CalculatorState.forSession().isGamePictures();
     }
 
     static Image image(Resource resource, int size) {
@@ -64,10 +103,6 @@ final class Icons {
     }
 
     private static String create(Resource resource) {
-        String file = "icons/resources/" + resource.name() + ".png";
-        if (exists(file)) {
-            return file;
-        }
         String color = color(resource);
         String light = shade(color, 1.35);
         String dark = shade(color, 0.6);

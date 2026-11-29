@@ -1,7 +1,8 @@
 import { createContext, useContext, type ReactNode } from 'react';
 
-// Machine pictures: if src/main/resources/META-INF/resources/icons/machines/<MACHINE>.png exists (e.g. MINER_MK1.png)
-// it is shown, otherwise a simple drawn icon with the color of the machine group.
+// Machine pictures: with "Game pictures" in the settings menu the server lists the machines that have a picture in
+// META-INF/resources/icons/official/machines/<MACHINE>.png (transparent building render, e.g. MINER_MK1.png), those
+// are shown, otherwise a simple drawn icon with the color of the machine group.
 
 // machine types that have a picture (sent by the server)
 export const ImagesContext = createContext<Set<string>>(new Set());
@@ -90,7 +91,7 @@ const FALLBACK: Look = { color: POWER, glyph: gear };
 export function MachineIcon({ type, size }: { type: string; size: number }) {
     const images = useContext(ImagesContext);
     if (images.has(type)) {
-        return <img className="pl-icon" src={`icons/machines/${type}.png`} width={size} height={size} alt="" draggable={false} />;
+        return <img className="pl-icon pl-icon-game" src={`icons/official/machines/${type}.png`} width={size} height={size} alt="" draggable={false} />;
     }
     const look = LOOKS[type] ?? FALLBACK;
     return (

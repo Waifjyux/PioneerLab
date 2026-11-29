@@ -43,28 +43,34 @@ html {
     --pl-shadow: rgba(0, 0, 0, 0.45);
 }
 
+/* light theme: soft greys instead of white, so it does not blind (no surface brighter than ~#eaedf0) */
 html.pl-light {
     --pl-item: #d9831a;
-    --pl-green: #1f9a62;
-    --pl-red: #d93b3b;
-    --pl-warn: #b7791f;
-    --pl-select: #e0a100;
-    --pl-bg: #eef0f3;
-    --pl-grid: #d7dbe1;
+    --pl-green: #1f8a5a;
+    --pl-red: #c93636;
+    --pl-warn: #a96d14;
+    --pl-select: #d99a00;
+    --pl-bg: #d3d7dd;
+    --pl-grid: #c3c8cf;
     --pl-text: #1f2329;
-    --pl-muted: #5f6672;
-    --pl-panel: rgba(255, 255, 255, 0.97);
-    --pl-panel-border: #cfd4dc;
-    --pl-machine-bg: #ffffff;
-    --pl-border: #c4cad3;
-    --pl-factory-border: #a3aab6;
-    --pl-factory-head: rgba(222, 226, 232, 0.95);
-    --pl-label-bg: #ffffff;
-    --pl-overlay: rgba(255, 255, 255, 0.94);
-    --pl-tile: #f6f7f9;
-    --pl-tile-border: #d5dae1;
-    --pl-tile-hover: #eceff3;
-    --pl-shadow: rgba(20, 30, 50, 0.14);
+    --pl-muted: #525965;
+    --pl-panel: rgba(225, 228, 233, 0.97);
+    --pl-panel-border: #b6bcc5;
+    --pl-machine-bg: #e4e7eb;
+    --pl-border: #b2b8c2;
+    --pl-factory-border: #939baa;
+    --pl-factory-head: rgba(198, 203, 211, 0.95);
+    --pl-label-bg: #e4e7eb;
+    --pl-overlay: rgba(225, 228, 233, 0.94);
+    --pl-tile: #dadee3;
+    --pl-tile-border: #bcc2ca;
+    --pl-tile-hover: #cfd4da;
+    --pl-shadow: rgba(20, 30, 50, 0.18);
+}
+
+/* Lumo's own surfaces (dialogs, dropdowns, notifications) are white in light mode, soften them the same way */
+html.pl-light[theme] {
+    --lumo-base-color: #e1e4e9;
 }
 
 .pl-app {
@@ -787,4 +793,75 @@ html.pl-light {
     display: flex;
     flex-direction: column;
     max-width: 640px;
+}
+
+/* ---------- Settings menu (gear in the top bar) ---------- */
+.pl-settings {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    width: 250px;
+    color: var(--pl-text);
+}
+
+.pl-settings-title {
+    font-weight: 700;
+    font-size: 15px;
+}
+
+.pl-settings-row {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.pl-settings-label {
+    font-size: 12px;
+    color: var(--pl-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+}
+
+/* two buttons side by side, the chosen one in orange */
+.pl-seg-group {
+    display: flex;
+    gap: 2px;
+    padding: 2px;
+    border-radius: 8px;
+    background: var(--pl-tile);
+    border: 1px solid var(--pl-tile-border);
+}
+
+.pl-seg-group vaadin-button.pl-seg {
+    flex: 1;
+    margin: 0;
+    background: transparent;
+    color: var(--pl-text);
+    cursor: pointer;
+}
+
+.pl-seg-group vaadin-button.pl-seg:hover:not([disabled]):not(.pl-seg-active) {
+    background: var(--pl-tile-hover);
+}
+
+.pl-seg-group vaadin-button.pl-seg.pl-seg-active {
+    background: var(--pl-item);
+    color: #1a1d22;
+    font-weight: 600;
+}
+
+.pl-seg-group vaadin-button.pl-seg[disabled] {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+.pl-settings-hint {
+    font-size: 12px;
+    color: var(--pl-muted);
+    line-height: 1.35;
+}
+
+/* the overlay sits in the shadow dom of the popover, Lumo paints it (and the arrow) with the base color */
+vaadin-popover.pl-settings-popover {
+    --lumo-base-color: var(--pl-panel);
 }

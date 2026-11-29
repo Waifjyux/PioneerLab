@@ -512,7 +512,7 @@ public class CalculatorView extends Div {
             edges.add(linkEdge(link));
         }
 
-        graph.setModel(new FactoryGraph.Model(boxes, nodes, edges, PALETTE, Icons.MACHINE_IMAGES, FLUIDS,
+        graph.setModel(new FactoryGraph.Model(boxes, nodes, edges, PALETTE, Icons.machineImages(), FLUIDS,
                 ++modelVersion));
     }
 
