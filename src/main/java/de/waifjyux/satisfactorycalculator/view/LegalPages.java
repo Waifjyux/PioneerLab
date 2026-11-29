@@ -76,7 +76,7 @@ final class LegalPages {
                     + "password (as plain text, so do not use a real password) and the time of the last visit are "
                     + "stored as a file on this server, so everybody with the link and the password can work on it. "
                     + "The names you type in are only shown to the others while you are in the session and are not "
-                    + "stored in the file. A session is deleted when nobody opened it for 14 days. "
+                    + "stored in the file. A session is deleted when nobody opened it for half a year (180 days). "
                     + "Legal basis: Art. 6 (1) (b) GDPR (the service you asked for)."));
 
             page.add(new H2("In your browser"));

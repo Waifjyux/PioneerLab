@@ -114,7 +114,7 @@ class PlanLogin extends Div {
     static Component notFound() {
         Div card = new Div(new H2("Session not found"),
                 new Paragraph("There is no Plan together session with this link. Sessions are deleted when nobody "
-                        + "opened them for two weeks. Check the link or ask for a new one."),
+                        + "opened them for half a year. Check the link or ask for a new one."),
                 new Anchor("/", "Back to PioneerLab"));
         card.addClassName("pl-login-card");
         Div page = new Div(card);

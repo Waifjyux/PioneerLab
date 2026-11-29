@@ -78,7 +78,7 @@ class PlanTogetherDialog extends Dialog {
         takeWorld.setValue(factories > 0);
         takeWorld.setVisible(factories > 0);
 
-        Paragraph keep = new Paragraph("The session stays on the server until nobody opened it for two weeks. Your own "
+        Paragraph keep = new Paragraph("The session stays on the server until nobody opened it for half a year. Your own "
                 + "world stays as it is.");
         keep.addClassName("pl-dialog-hint");
 

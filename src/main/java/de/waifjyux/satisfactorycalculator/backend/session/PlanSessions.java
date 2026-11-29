@@ -29,7 +29,7 @@ import java.util.stream.Stream;
  * lastAccess, save}). A session is loaded into memory when somebody opens its link and stays there until nobody was
  * in it for pioneerlab.sessions.unload-minutes (60). Changed sessions are written every
  * pioneerlab.sessions.save-seconds (60), when they are unloaded and when the application stops. Sessions nobody opened
- * for pioneerlab.sessions.delete-days (14) are deleted, at most pioneerlab.sessions.max exist (disk space).
+ * for pioneerlab.sessions.delete-days (180, half a year) are deleted, at most pioneerlab.sessions.max exist (disk space).
  */
 @Component
 public class PlanSessions {
@@ -45,7 +45,7 @@ public class PlanSessions {
 
     public PlanSessions(@Value("${pioneerlab.sessions.dir:sessions}") String dir,
                         @Value("${pioneerlab.sessions.unload-minutes:60}") long unloadMinutes,
-                        @Value("${pioneerlab.sessions.delete-days:14}") long deleteDays,
+                        @Value("${pioneerlab.sessions.delete-days:180}") long deleteDays,
                         @Value("${pioneerlab.sessions.max:5000}") int max) {
         this.dir = Path.of(dir);
         this.unloadAfter = Duration.ofMinutes(unloadMinutes);
@@ -146,7 +146,7 @@ public class PlanSessions {
         }
     }
 
-    // sessions nobody opened for two weeks are deleted
+    // sessions nobody opened for half a year are deleted
     @Scheduled(fixedDelay = 6 * 3600_000L, initialDelay = 60_000)
     public void deleteOld() {
         if (!Files.isDirectory(dir)) {
