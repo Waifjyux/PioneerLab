@@ -107,7 +107,7 @@
       "x" : 1040.0,
       "y" : 960.0
     } ],
-    "x" : 760.0,
+    "x" : 720.0,
     "y" : 900.0
   }, {
     "name" : "Copper 2x Normal Node",
@@ -163,7 +163,7 @@
       "x" : 1820.0,
       "y" : 960.0
     } ],
-    "x" : 1800.0,
+    "x" : 1760.0,
     "y" : 900.0
   }, {
     "name" : "Limestone 2x Pure node",
@@ -189,7 +189,7 @@
       "clockSpeed" : 1.0,
       "somersloops" : 0,
       "quantity" : 2,
-      "x" : 2600.0,
+      "x" : 2340.0,
       "y" : 960.0
     }, {
       "id" : 2,
@@ -200,10 +200,10 @@
       "clockSpeed" : 0.888889,
       "somersloops" : 0,
       "quantity" : 6,
-      "x" : 2600.0,
+      "x" : 2340.0,
       "y" : 1200.0
     } ],
-    "x" : 2580.0,
+    "x" : 2280.0,
     "y" : 900.0
   }, {
     "name" : "Basic Biofuel Power",
@@ -238,7 +238,7 @@
       "x" : 780.0,
       "y" : 0.0
     } ],
-    "x" : 760.0,
+    "x" : 720.0,
     "y" : -60.0
   }, {
     "name" : "Coal Power 4x Normal Node",
@@ -264,7 +264,7 @@
       "clockSpeed" : 1.0,
       "somersloops" : 0,
       "quantity" : 4,
-      "x" : 1560.0,
+      "x" : 1300.0,
       "y" : 0.0
     }, {
       "id" : 2,
@@ -275,7 +275,7 @@
       "clockSpeed" : 1.0,
       "somersloops" : 0,
       "quantity" : 6,
-      "x" : 1820.0,
+      "x" : 1560.0,
       "y" : 0.0
     }, {
       "id" : 3,
@@ -286,10 +286,10 @@
       "clockSpeed" : 0.888889,
       "somersloops" : 0,
       "quantity" : 18,
-      "x" : 1560.0,
+      "x" : 1300.0,
       "y" : 240.0
     } ],
-    "x" : 1540.0,
+    "x" : 1240.0,
     "y" : -60.0
   } ],
   "links" : [ ],
@@ -300,5 +300,5 @@
     "selectedAltRecipes" : [ ],
     "spaceElevatorCostMultiplier" : 1.0
   },
-  "version" : "0.1.1"
+  "version" : "0.1.2"
 }
