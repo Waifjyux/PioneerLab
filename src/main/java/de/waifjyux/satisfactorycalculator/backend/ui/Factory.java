@@ -358,18 +358,20 @@ public class Factory {
         }
         List<Connection> incoming = connections.stream().filter(c -> c.toMachineId() == machineId).toList();
         List<Connection> outgoing = connections.stream().filter(c -> c.fromMachineId() == machineId).toList();
-        float ratio;
-        if (!incoming.isEmpty() && !machine.isAcceptingAnyItem()) {
-            // the scarcest input decides
-            ratio = ratio(machine.getInputsPerMinute(settings), machine.getQuantity(), incoming,
-                    c -> c.fromMachineId() == PORT ? c.amountPerMinute() : left(end(c.fromMachineId()), c.resource(), settings, c), false);
-        } else if (!outgoing.isEmpty()) {
-            // every consumer gets what it needs, a bit too much of a second output is left over
-            ratio = ratio(machine.getOutputsPerMinute(settings), machine.getQuantity(), outgoing,
-                    c -> c.toMachineId() == PORT ? c.amountPerMinute() : missing(end(c.toMachineId()), c.resource(), settings, c), true);
-        } else {
+        if (incoming.isEmpty() && outgoing.isEmpty()) {
             throw new IllegalArgumentException("Connect the machine first, it is balanced against its connections");
         }
+        boolean hasInputs = !incoming.isEmpty() && !machine.isAcceptingAnyItem();
+        // the scarcest input decides
+        float byInputs = !hasInputs ? Float.NaN : ratio(machine.getInputsPerMinute(settings), machine.getQuantity(), incoming,
+                c -> c.fromMachineId() == PORT ? c.amountPerMinute() : left(end(c.fromMachineId()), c.resource(), settings, c), false);
+        // every consumer gets what it needs, a bit too much of a second output is left over
+        float byOutputs = outgoing.isEmpty() ? Float.NaN : ratio(machine.getOutputsPerMinute(settings), machine.getQuantity(), outgoing,
+                c -> c.toMachineId() == PORT ? c.amountPerMinute() : missing(end(c.toMachineId()), c.resource(), settings, c), true);
+        // connected on both sides: follow the side whose machine was changed last (same / ports only: the inputs)
+        boolean useOutputs = Float.isNaN(byInputs)
+                || (!Float.isNaN(byOutputs) && lastChanged(outgoing, false) > lastChanged(incoming, true));
+        float ratio = useOutputs ? byOutputs : byInputs;
         if (Float.isNaN(ratio)) {
             throw new IllegalArgumentException("Nothing to balance against, the connected machines have no recipe yet");
         }
@@ -403,6 +405,15 @@ public class Factory {
             }
         }
         return quantity;
+    }
+
+    // when the machines on the other end of these connections were changed last (ports count as never)
+    private long lastChanged(List<Connection> connected, boolean incoming) {
+        return connected.stream()
+                .mapToInt(c -> incoming ? c.fromMachineId() : c.toMachineId())
+                .filter(id -> id != PORT)
+                .mapToLong(id -> getMachine(id).getChanged())
+                .max().orElse(0);
     }
 
     // machines needed per connected resource (available / per machine); min over the resources (inputs) or max
@@ -453,6 +464,17 @@ public class Factory {
             }
         }
         return changed;
+    }
+
+    // Removes every belt to / from the factory ports. Returns how many were removed.
+    public int removePorts() {
+        int before = connections.size();
+        connections.removeIf(c -> c.fromMachineId() == PORT || c.toMachineId() == PORT);
+        return before - connections.size();
+    }
+
+    public boolean hasPorts() {
+        return connections.stream().anyMatch(c -> c.fromMachineId() == PORT || c.toMachineId() == PORT);
     }
 
     private void addToPort(int from, int to, Resource resource, float amount) {

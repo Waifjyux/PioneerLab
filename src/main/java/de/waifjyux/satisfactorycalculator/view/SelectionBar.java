@@ -39,6 +39,7 @@ class SelectionBar extends Div {
     private final CalculatorState state;
     private final Div transportOverview = new Div();
     private boolean shownEmptyFactory;           // the factory bar shows Auto setup (empty) or Connect to ports
+    private boolean shownPorts;                  // ... and Remove ports when there are port belts
     private final java.util.function.IntConsumer autoSetup;
 
     SelectionBar(CalculatorState state, java.util.function.IntConsumer autoSetup) {
@@ -48,8 +49,10 @@ class SelectionBar extends Div {
         transportOverview.addClassName("pl-transport");
         state.addListener(this, change -> {
             // a factory that got its first machine (or lost its last one) switches Auto setup / Connect to ports
+            // (or got / lost its port belts: Remove ports)
             boolean factoryChanged = change == CalculatorState.Change.DATA && state.isFactorySelected()
-                    && shownEmptyFactory != state.getFactory().getMachines().isEmpty();
+                    && state.getSelectedMachine() == null && state.getSelectedConnection() == null && state.getSelectedLink() == null
+                    && (shownEmptyFactory != state.getFactory().getMachines().isEmpty() || shownPorts != state.getFactory().hasPorts());
             if (change != CalculatorState.Change.DATA || factoryChanged) {
                 rebuild();
             } else {
@@ -93,6 +96,7 @@ class SelectionBar extends Div {
         name.setPlaceholder("Factory name");
         name.setMaxLength(de.waifjyux.satisfactorycalculator.backend.ui.SaveLimits.MAX_NAME);
         shownEmptyFactory = factory.getMachines().isEmpty();
+        shownPorts = factory.hasPorts();
         name.setValue(factory.getName() == null ? "" : factory.getName());
         name.setValueChangeMode(ValueChangeMode.LAZY);
         name.addValueChangeListener(e -> {
@@ -119,6 +123,16 @@ class SelectionBar extends Div {
             ports.setTooltipText("Everything machines still miss comes from the input port (top), everything left over "
                     + "goes to the output port (bottom). Only now, later changes are not connected by themselves.");
             add(ports);
+            if (factory.hasPorts()) {
+                Button remove = new Button("Remove ports", VaadinIcon.UNLINK.create(), e -> {
+                    int removed = factory.removePorts();
+                    Notifications.info(removed + " port belt" + (removed > 1 ? "s" : "") + " removed");
+                    state.dataChanged();
+                });
+                remove.addThemeVariants(ButtonVariant.LUMO_TERTIARY);
+                remove.setTooltipText("Removes every belt to / from the factory ports (input and output)");
+                add(remove);
+            }
         }
         add(deleteButton(() -> deleteFactories(state, List.of(state.getSelectedFactoryIndex()))));
     }
@@ -326,7 +340,7 @@ class SelectionBar extends Div {
         ContextMenu menu = new ContextMenu(auto);
         menu.setOpenOnClick(true);
         menu.addItem("Machines (keep clock speed)", e -> balance(machine, quantity, clock, false));
-        menu.addItem("Machines + exact clock speed", e -> balance(machine, quantity, clock, true));
+        menu.addItem("Machines + adjust clock speed", e -> balance(machine, quantity, clock, true));
         return auto;
     }
 

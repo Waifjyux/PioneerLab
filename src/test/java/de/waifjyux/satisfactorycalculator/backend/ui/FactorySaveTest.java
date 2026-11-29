@@ -259,6 +259,48 @@ class FactorySaveTest {
     }
 
     @Test
+    void balanceFollowsTheNeighbourChangedLast() {
+        GameSettings settings = new GameSettings();
+        Factory factory = new Factory("Middle", 0, 0);
+        FactoryMachine miner = factory.addMachine(Machines.MINER_MK1);
+        miner.setExtractedResource(Resource.IRON_ORE);
+        miner.setNodeQuality(ResourceQuality.PURE);
+        miner.setQuantity(2);                                          // 240 ore
+        FactoryMachine smelter = factory.addMachine(Machines.SMELTER);
+        smelter.setRecipe(SmelterRecipes.IRON_INGOT);                  // 30 ore -> 30 ingot each
+        smelter.setQuantity(8);
+        FactoryMachine plates = factory.addMachine(Machines.CONSTRUCTOR);
+        plates.setRecipe(ConstructorRecipes.IRON_PLATE);               // 30 ingot each
+        plates.setQuantity(8);
+        factory.connect(miner.getId(), smelter.getId(), Resource.IRON_ORE, settings);
+        factory.connect(smelter.getId(), plates.getId(), Resource.IRON_INGOT, settings);
+
+        // the consumer was changed last: the smelters follow it (4 plate constructors need 120 ingot)
+        plates.setQuantity(4);
+        assertEquals(4, factory.balance(smelter.getId(), settings));
+        // now the miner was changed last: the smelters follow the ore (3 pure miners = 360 ore)
+        miner.setQuantity(3);
+        assertEquals(12, factory.balance(smelter.getId(), settings));
+    }
+
+    @Test
+    void removePortsRemovesEveryPortBelt() {
+        GameSettings settings = new GameSettings();
+        Factory factory = new Factory("Ports", 0, 0);
+        FactoryMachine smelter = factory.addMachine(Machines.SMELTER);
+        smelter.setRecipe(SmelterRecipes.IRON_INGOT);
+        FactoryMachine plates = factory.addMachine(Machines.CONSTRUCTOR);
+        plates.setRecipe(ConstructorRecipes.IRON_PLATE);
+        factory.connect(smelter.getId(), plates.getId(), Resource.IRON_INGOT, settings);
+        assertFalse(factory.hasPorts());
+        assertEquals(2, factory.connectPorts(settings));               // ore in, plates out
+        assertTrue(factory.hasPorts());
+        assertEquals(2, factory.removePorts());
+        assertFalse(factory.hasPorts());
+        assertEquals(1, factory.getConnections().size());              // the belt between the machines stays
+    }
+
+    @Test
     void balanceUsesEverythingThatComesIn() {
         GameSettings settings = new GameSettings();
         Factory factory = new Factory("Balance", 0, 0);

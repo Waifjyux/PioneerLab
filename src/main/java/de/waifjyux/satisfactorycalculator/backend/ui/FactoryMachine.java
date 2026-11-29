@@ -1,5 +1,7 @@
 package de.waifjyux.satisfactorycalculator.backend.ui;
 
+import java.util.Objects;
+import java.util.concurrent.atomic.AtomicLong;
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonProperty;
@@ -38,6 +40,11 @@ public class FactoryMachine {
     private int quantity = 1;
     private double x;                          // position on the ui canvas (top left corner)
     private double y;
+    // when the settings (recipe, resource, quality, clock, sloops, quantity) were changed last, compared between
+    // machines: Auto balance follows the neighbour that was changed last. Not saved, 0 after loading / undo.
+    @JsonIgnore
+    private long changed;
+    private static final AtomicLong CHANGES = new AtomicLong();
 
     public FactoryMachine(int id, Machines machine) {
         this.id = id;
@@ -65,6 +72,13 @@ public class FactoryMachine {
         setSomersloops(somersloops);
         setQuantity(quantity);
         setPosition(x == null ? 0 : x, y == null ? 0 : y);
+        changed = 0;
+    }
+
+    private void touch(Object before, Object after) {
+        if (!Objects.equals(before, after)) {
+            changed = CHANGES.incrementAndGet();
+        }
     }
 
     // ---------- Settings ----------
@@ -73,6 +87,7 @@ public class FactoryMachine {
         if (recipe != null && !machine.isValidRecipe(recipe)) {
             throw new IllegalArgumentException(recipe + " can not be used in a " + machine.getMachine().getName());
         }
+        touch(this.recipe, recipe);
         this.recipe = recipe;
     }
 
@@ -81,10 +96,12 @@ public class FactoryMachine {
                 && machine.as(MachineResourceExtraction.class).canExtract(resource))) {
             throw new IllegalArgumentException(resource + " can not be extracted by a " + machine.getMachine().getName());
         }
+        touch(this.extractedResource, resource);
         this.extractedResource = resource;
     }
 
     public void setNodeQuality(ResourceQuality nodeQuality) {
+        touch(this.nodeQuality, nodeQuality);
         this.nodeQuality = nodeQuality;
     }
 
@@ -92,6 +109,7 @@ public class FactoryMachine {
         if (clockSpeed < MIN_CLOCK_SPEED || clockSpeed > MAX_CLOCK_SPEED) {
             throw new IllegalArgumentException("Clock speed must be between " + MIN_CLOCK_SPEED + " and " + MAX_CLOCK_SPEED);
         }
+        touch(this.clockSpeed, clockSpeed);
         this.clockSpeed = clockSpeed;
     }
 
@@ -99,6 +117,7 @@ public class FactoryMachine {
         if (somersloops < 0 || somersloops > machine.getSomersloopSlots()) {
             throw new IllegalArgumentException(machine.getMachine().getName() + " supports 0 - " + machine.getSomersloopSlots() + " somersloops");
         }
+        touch(this.somersloops, somersloops);
         this.somersloops = somersloops;
     }
 
@@ -106,6 +125,7 @@ public class FactoryMachine {
         if (quantity < 1) {
             throw new IllegalArgumentException("Quantity must be at least 1");
         }
+        touch(this.quantity, quantity);
         this.quantity = quantity;
     }
 

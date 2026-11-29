@@ -613,18 +613,20 @@ public class CalculatorView extends Div {
     }
 
     private FactoryGraph.Edge edge(int index, Factory factory, Connection c, GameSettings settings) {
-        // machines without recipe have no amounts yet, so they can not be over-connected; port ends neither
-        boolean over = false;
+        // yellow hint when the belts do not match the machines: the source sends more / less than it makes, or the
+        // target gets more / less than it needs. Machines without recipe have no amounts yet, port ends are unlimited.
+        boolean mismatch = false;
         if (c.fromMachineId() != Factory.PORT) {
             FactoryMachine from = factory.getMachine(c.fromMachineId());
             float produced = from.getOutputsPerMinute(settings).getOrDefault(c.resource(), 0f);
-            over = !from.isOpen() && factory.getOutgoing(c.fromMachineId(), c.resource()) > produced + Factory.tolerance(produced);
+            mismatch = !from.isOpen()
+                    && Math.abs(factory.getOutgoing(c.fromMachineId(), c.resource()) - produced) > Factory.tolerance(produced);
         }
         if (c.toMachineId() != Factory.PORT) {
             FactoryMachine to = factory.getMachine(c.toMachineId());
             if (!to.isAcceptingAnyItem() && !to.isOpen()) {
                 float needed = to.getInputsPerMinute(settings).getOrDefault(c.resource(), 0f);
-                over |= factory.getIncoming(c.toMachineId(), c.resource()) > needed + Factory.tolerance(needed);
+                mismatch |= Math.abs(factory.getIncoming(c.toMachineId(), c.resource()) - needed) > Factory.tolerance(needed);
             }
         }
         // belts from the input port / to the output port of the box are drawn as feed / collect belts
@@ -633,7 +635,7 @@ public class CalculatorView extends Div {
         return new FactoryGraph.Edge(edgeId(index, c), kind, machineId(index, c.fromMachineId()), machineId(index, c.toMachineId()),
                 c.resource().name(), c.resource().getDisplayName(), Icons.url(c.resource()),
                 Format.perMinute(c.resource(), c.amountPerMinute()), c.resource().isFluid(),
-                transport(c.resource(), c.amountPerMinute()), selected, over);
+                transport(c.resource(), c.amountPerMinute()), selected, mismatch);
     }
 
     // belts / pipes needed for an amount, per tier
