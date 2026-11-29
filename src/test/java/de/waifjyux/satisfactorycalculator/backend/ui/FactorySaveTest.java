@@ -370,6 +370,48 @@ class FactorySaveTest {
     }
 
     @Test
+    void balanceFollowsThePreferredSupplier() {
+        GameSettings settings = new GameSettings();
+        Factory factory = new Factory("Coal power", 0, 0);
+        FactoryMachine miner = factory.addMachine(Machines.MINER_MK1);
+        miner.setExtractedResource(Resource.COAL);
+        miner.setNodeQuality(ResourceQuality.NORMAL);
+        miner.setQuantity(4);                                          // 240 coal
+        FactoryMachine water = factory.addMachine(Machines.WATER_EXTRACTOR);
+        water.setExtractedResource(Resource.WATER);                    // 120 m³
+        FactoryMachine generator = factory.addMachine(Machines.COAL_GENERATOR);
+        generator.setRecipe(de.waifjyux.satisfactorycalculator.backend.recipe.recipes.CoalGeneratorFuels.COAL);  // 15 coal, 45 m³
+        factory.connect(miner.getId(), generator.getId(), Resource.COAL, settings);
+        factory.connect(water.getId(), generator.getId(), Resource.WATER, settings);
+
+        // automatic: the scarcest input (water, 120 / 45 = 2.67)
+        Factory.BalanceSource auto = factory.balanceSource(generator.getId(), settings, null);
+        assertEquals(Resource.WATER, auto.resource());
+        assertEquals(List.of(water.getId()), auto.machineIds());
+        assertEquals(3, factory.balance(generator.getId(), settings));
+
+        // the miner was clicked before: everything it sends is used, the water belt stays and water is missing
+        Factory.BalanceSource fromMiner = factory.balanceSource(generator.getId(), settings, miner.getId());
+        assertEquals(Resource.COAL, fromMiner.resource());
+        assertEquals(List.of(miner.getId()), fromMiner.machineIds());
+        assertEquals(16, factory.balance(generator.getId(), settings, false, miner.getId()));
+        assertEquals(240f, factory.findConnection(miner.getId(), generator.getId(), Resource.COAL).amountPerMinute(), 0.001f);
+        assertEquals(120f, factory.findConnection(water.getId(), generator.getId(), Resource.WATER).amountPerMinute(), 0.001f);
+
+        // a preferred machine that is not connected is ignored
+        assertEquals(Resource.WATER, factory.balanceSource(generator.getId(), settings, 999).resource());
+    }
+
+    @Test
+    void starterWorldLoads() throws Exception {
+        try (java.io.InputStream in = getClass().getResourceAsStream("/examples/starter-world.json")) {
+            FactorySave save = FactorySave.fromJson(new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8));
+            assertNull(SaveLimits.problem(save));
+            assertEquals(5, save.getFactories().size());
+        }
+    }
+
+    @Test
     void openMachinesGetTheirRecipeFromConnections() {
         GameSettings settings = new GameSettings();
         Factory factory = new Factory("Open", 0, 0);

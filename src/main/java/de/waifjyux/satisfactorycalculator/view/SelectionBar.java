@@ -57,6 +57,7 @@ class SelectionBar extends Div {
                 rebuild();
             } else {
                 updateTransport();
+                updateBalanceHint();
             }
         });
         rebuild();
@@ -64,6 +65,7 @@ class SelectionBar extends Div {
 
     private void rebuild() {
         removeAll();
+        balanceAuto = null;
         if (state.getSelectedMachine() != null) {
             buildMachine(state.getSelectedMachine());
         } else if (state.getSelectedConnection() != null) {
@@ -336,19 +338,62 @@ class SelectionBar extends Div {
     private Component balanceButton(FactoryMachine machine, IntegerField quantity, NumberField clock) {
         Button auto = new Button("Auto", VaadinIcon.SCALE.create());
         auto.addThemeVariants(ButtonVariant.LUMO_TERTIARY);
-        auto.setTooltipText("Balance the number of machines with what comes in");
         ContextMenu menu = new ContextMenu(auto);
         menu.setOpenOnClick(true);
-        menu.addItem("Machines (keep clock speed)", e -> balance(machine, quantity, clock, false));
-        menu.addItem("Machines + adjust clock speed", e -> balance(machine, quantity, clock, true));
+        balanceItems = List.of(
+                menu.addItem("Machines + adjust clock speed", e -> balance(machine, quantity, clock, true)).getElement(),
+                menu.addItem("Machines (keep clock speed)", e -> balance(machine, quantity, clock, false)).getElement());
+        balanceAuto = auto;
+        balanceMachine = machine;
+        updateBalanceHint();
         return auto;
+    }
+
+    private Button balanceAuto;
+    private List<com.vaadin.flow.dom.Element> balanceItems = List.of();
+    private FactoryMachine balanceMachine;
+
+    // Tooltip of "Auto" = what it balances from; the graph highlights those machines while the mouse is on the button
+    // or the menu (data-pl-highlight, handled in factory-graph.tsx). Updated after every change.
+    private void updateBalanceHint() {
+        if (balanceAuto == null || balanceMachine != state.getSelectedMachine()) {
+            return;
+        }
+        String tip;
+        String highlight = "";
+        try {
+            Factory.BalanceSource source = state.getFactory().balanceSource(balanceMachine.getId(), state.getSettings(),
+                    state.lastClickedNeighbour(balanceMachine.getId()));
+            List<Integer> machines = source.machineIds().stream().filter(id -> id != Factory.PORT).toList();
+            String from = machines.stream().map(id -> state.getFactory().getMachine(id))
+                    .map(m -> m.getQuantity() + "× " + m.getMachine().getMachine().getName())
+                    .collect(java.util.stream.Collectors.joining(", "));
+            if (machines.size() < source.machineIds().size()) {
+                String port = source.outputs() ? "the output port" : "the input port";
+                from = from.isEmpty() ? port : from + ", " + port;
+            }
+            tip = "Balancing from: " + from + " (" + source.resource().getDisplayName() + ")\n"
+                    + (source.outputs() ? "Makes everything it needs." : "Uses everything it sends.")
+                    + " Other connections adjust to that.\n"
+                    + "To balance from another connected machine, click that one first, then this one.";
+            highlight = machines.stream().map(id -> "m:" + state.getSelectedFactoryIndex() + ":" + id)
+                    .collect(java.util.stream.Collectors.joining(","));
+        } catch (IllegalArgumentException ex) {
+            tip = ex.getMessage();
+        }
+        balanceAuto.setTooltipText(tip);
+        balanceAuto.getElement().setAttribute("data-pl-highlight", highlight);
+        for (com.vaadin.flow.dom.Element item : balanceItems) {
+            item.setAttribute("data-pl-highlight", highlight);
+        }
     }
 
     private void balance(FactoryMachine machine, IntegerField quantity, NumberField clock, boolean fitClock) {
         try {
             int before = machine.getQuantity();
             float clockBefore = machine.getClockSpeed();
-            int after = state.getFactory().balance(machine.getId(), state.getSettings(), fitClock);
+            int after = state.getFactory().balance(machine.getId(), state.getSettings(), fitClock,
+                    state.lastClickedNeighbour(machine.getId()));
             quantity.setValue(after);
             clock.setValue(clockPercent(machine));
             String text = before == after ? after + " machine" + (after == 1 ? "" : "s") : before + " → " + after + " machines";

@@ -42,6 +42,9 @@ class CalculatorState {
     private final Deque<String> undo = new ArrayDeque<>();
     private final Deque<String> redo = new ArrayDeque<>();
     private String current;                    // json of the save as it is now (top of the history)
+    // machines clicked in the factory of the selection, newest first (Auto balance follows the last clicked neighbour)
+    private final List<Integer> recentMachines = new ArrayList<>();
+    private Integer recentFactory;
 
     CalculatorState() {
         setSave(new FactorySave("My save"));
@@ -87,6 +90,7 @@ class CalculatorState {
         redo.clear();
         current = save.toJson();
         clear();
+        recentMachines.clear();
         fire(Change.SAVE);
     }
 
@@ -156,7 +160,30 @@ class CalculatorState {
         clear();
         selectedFactoryIndex = factory;
         selectedMachineId = machineId;
+        if (!Integer.valueOf(factory).equals(recentFactory)) {
+            recentMachines.clear();
+            recentFactory = factory;
+        }
+        recentMachines.remove(Integer.valueOf(machineId));
+        recentMachines.addFirst(machineId);
+        if (recentMachines.size() > 20) {
+            recentMachines.removeLast();
+        }
         fire(Change.SELECTION);
+    }
+
+    // the machine connected to this one (either direction) that was clicked last before it, null if none
+    Integer lastClickedNeighbour(int machineId) {
+        Factory factory = getFactory();
+        if (factory == null || !Integer.valueOf(selectedFactoryIndex).equals(recentFactory)) {
+            return null;
+        }
+        return recentMachines.stream()
+                .filter(id -> id != machineId)
+                .filter(id -> factory.getConnections().stream().anyMatch(c ->
+                        (c.fromMachineId() == id && c.toMachineId() == machineId)
+                                || (c.toMachineId() == id && c.fromMachineId() == machineId)))
+                .findFirst().orElse(null);
     }
 
     void selectConnection(int factory, Connection connection) {

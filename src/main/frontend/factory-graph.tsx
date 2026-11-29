@@ -26,6 +26,18 @@ import './factory-graph.css';
 import { ReactAdapterElement, type RenderHooks } from 'Frontend/generated/flow/ReactAdapter.js';
 import { ImagesContext, MachineIcon } from './machine-icons';
 
+// "Auto" in the selection bar (and its menu items) carries data-pl-highlight = node ids of the machines it balances
+// from; they are highlighted while the mouse is on it. Plain DOM, no server round trip.
+const clearBalanceHighlight = () =>
+    document.querySelectorAll('.pl-balance-from').forEach((e) => e.classList.remove('pl-balance-from'));
+document.addEventListener('mouseover', (event) => {
+    const host = event.composedPath().find((e) => e instanceof Element && e.hasAttribute('data-pl-highlight')) as Element | undefined;
+    clearBalanceHighlight();
+    (host?.getAttribute('data-pl-highlight') ?? '').split(',').filter(Boolean).forEach((id) =>
+        document.querySelector(`.react-flow__node[data-id="${CSS.escape(id)}"] .pl-machine`)?.classList.add('pl-balance-from'));
+});
+document.addEventListener('mousedown', clearBalanceHighlight);
+
 // ---------- Layout (same values as CalculatorView.java) ----------
 
 // one grid cell = one machine, machines snap cell by cell
@@ -618,6 +630,12 @@ function Graph({ model, events }: { model: Model; events: Events }) {
 
     // The server model is the truth, local state only keeps positions while dragging
     useEffect(() => setNodes(toNodes(model)), [model]);
+    // the server asks to show everything (e.g. after loading the example world)
+    useEffect(() => {
+        const fit = () => flow.fitView({ padding: 0.08, duration: 400 });
+        window.addEventListener('pl-fit-view', fit);
+        return () => window.removeEventListener('pl-fit-view', fit);
+    }, [flow]);
     const [hoveredEdge, setHoveredEdge] = useState<string | null>(null);
     const edges = useMemo(() => toEdges(model, hoveredEdge), [model, hoveredEdge]);
     const images = useMemo(() => new Set(model.images), [model.images]);

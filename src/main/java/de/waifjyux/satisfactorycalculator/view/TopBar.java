@@ -92,7 +92,7 @@ class TopBar extends Div {
         redo.setTooltipText("Redo (Ctrl+Y)");
         redo.addClickListener(e -> CalculatorView.history(state, true));
 
-        Button help = new Button(VaadinIcon.QUESTION_CIRCLE_O.create(), e -> new HelpDialog().open());
+        Button help = new Button(VaadinIcon.QUESTION_CIRCLE_O.create(), e -> new HelpDialog(state).open());
         help.addThemeVariants(ButtonVariant.LUMO_TERTIARY, ButtonVariant.LUMO_ICON);
         help.setTooltipText("How it works");
 
@@ -121,7 +121,7 @@ class TopBar extends Div {
                         + "localStorage.setItem('pl-help-seen', '1'); return !seen } catch (e) { return false }")
                 .then(Boolean.class, first -> {
                     if (Boolean.TRUE.equals(first)) {
-                        new HelpDialog().open();
+                        new HelpDialog(state).open();
                     }
                 });
     }

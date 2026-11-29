@@ -352,29 +352,13 @@ public class Factory {
     // fitClock: the number of machines is rounded up and then the clock speed of all of them is lowered so they use
     // exactly what comes in (e.g. 250 ore -> 9 smelters at 92.5926 %), like in the game (4 decimals in percent).
     public int balance(int machineId, GameSettings settings, boolean fitClock) {
+        return balance(machineId, settings, fitClock, null);
+    }
+
+    // preferred: a connected machine to balance from (the one the user clicked before), null = automatic
+    public int balance(int machineId, GameSettings settings, boolean fitClock, Integer preferred) {
         FactoryMachine machine = getMachine(machineId);
-        if (machine.isOpen()) {
-            throw new IllegalArgumentException("Pick a recipe first");
-        }
-        List<Connection> incoming = connections.stream().filter(c -> c.toMachineId() == machineId).toList();
-        List<Connection> outgoing = connections.stream().filter(c -> c.fromMachineId() == machineId).toList();
-        if (incoming.isEmpty() && outgoing.isEmpty()) {
-            throw new IllegalArgumentException("Connect the machine first, it is balanced against its connections");
-        }
-        boolean hasInputs = !incoming.isEmpty() && !machine.isAcceptingAnyItem();
-        // the scarcest input decides
-        float byInputs = !hasInputs ? Float.NaN : ratio(machine.getInputsPerMinute(settings), machine.getQuantity(), incoming,
-                c -> c.fromMachineId() == PORT ? c.amountPerMinute() : left(end(c.fromMachineId()), c.resource(), settings, c), false);
-        // every consumer gets what it needs, a bit too much of a second output is left over
-        float byOutputs = outgoing.isEmpty() ? Float.NaN : ratio(machine.getOutputsPerMinute(settings), machine.getQuantity(), outgoing,
-                c -> c.toMachineId() == PORT ? c.amountPerMinute() : missing(end(c.toMachineId()), c.resource(), settings, c), true);
-        // connected on both sides: follow the side whose machine was changed last (same / ports only: the inputs)
-        boolean useOutputs = Float.isNaN(byInputs)
-                || (!Float.isNaN(byOutputs) && lastChanged(outgoing, false) > lastChanged(incoming, true));
-        float ratio = useOutputs ? byOutputs : byInputs;
-        if (Float.isNaN(ratio)) {
-            throw new IllegalArgumentException("Nothing to balance against, the connected machines have no recipe yet");
-        }
+        float ratio = balanceSource(machineId, settings, preferred).ratio();
         if (fitClock) {
             // the clock is chosen freely up to 100 %; only an overclock the user set (> 100 %) is kept as the upper limit
             // (else an earlier fit, e.g. 83 %, would be the limit and give more machines than needed)
@@ -407,6 +391,71 @@ public class Factory {
         return quantity;
     }
 
+    // What Auto balance follows: the side (inputs / outputs), the one resource that decides and the machines on the
+    // other end of it (PORT for a port belt), ratio = machines needed with the current clock / somersloops.
+    public record BalanceSource(boolean outputs, Resource resource, List<Integer> machineIds, float ratio) {
+    }
+
+    // Inputs: the scarcest resource decides. Outputs: every consumer gets what it needs (a bit too much of a second
+    // output is left over). Connected on both sides: a preferred connected machine decides (its resources only),
+    // else the side whose machine was changed last (same / ports only: the inputs). Throws with a user message.
+    public BalanceSource balanceSource(int machineId, GameSettings settings, Integer preferred) {
+        FactoryMachine machine = getMachine(machineId);
+        if (machine.isOpen()) {
+            throw new IllegalArgumentException("Pick a recipe first");
+        }
+        List<Connection> incoming = connections.stream().filter(c -> c.toMachineId() == machineId).toList();
+        List<Connection> outgoing = connections.stream().filter(c -> c.fromMachineId() == machineId).toList();
+        if (incoming.isEmpty() && outgoing.isEmpty()) {
+            throw new IllegalArgumentException("Connect the machine first, it is balanced against its connections");
+        }
+        boolean hasInputs = !incoming.isEmpty() && !machine.isAcceptingAnyItem();
+        Map<Resource, Float> byInputs = !hasInputs ? Map.of() : ratios(machine.getInputsPerMinute(settings), machine.getQuantity(), incoming,
+                c -> c.fromMachineId() == PORT ? c.amountPerMinute() : left(end(c.fromMachineId()), c.resource(), settings, c));
+        Map<Resource, Float> byOutputs = ratios(machine.getOutputsPerMinute(settings), machine.getQuantity(), outgoing,
+                c -> c.toMachineId() == PORT ? c.amountPerMinute() : missing(end(c.toMachineId()), c.resource(), settings, c));
+        Boolean useOutputs = null;
+        java.util.Set<Resource> candidates = null;
+        if (preferred != null && preferred != PORT) {
+            java.util.Set<Resource> fromIt = resourcesOf(incoming, c -> c.fromMachineId() == preferred, byInputs);
+            java.util.Set<Resource> toIt = resourcesOf(outgoing, c -> c.toMachineId() == preferred, byOutputs);
+            if (!fromIt.isEmpty()) {
+                useOutputs = false;
+                candidates = fromIt;
+            } else if (!toIt.isEmpty()) {
+                useOutputs = true;
+                candidates = toIt;
+            }
+        }
+        if (useOutputs == null) {
+            useOutputs = byInputs.isEmpty()
+                    || (!byOutputs.isEmpty() && lastChanged(outgoing, false) > lastChanged(incoming, true));
+            candidates = (useOutputs ? byOutputs : byInputs).keySet();
+        }
+        Map<Resource, Float> ratios = useOutputs ? byOutputs : byInputs;
+        Resource decides = null;
+        for (Resource r : candidates) {
+            if (decides == null || (useOutputs ? ratios.get(r) > ratios.get(decides) : ratios.get(r) < ratios.get(decides))) {
+                decides = r;
+            }
+        }
+        if (decides == null) {
+            throw new IllegalArgumentException("Nothing to balance against, the connected machines have no recipe yet");
+        }
+        Resource resource = decides;
+        boolean outputs = useOutputs;
+        List<Integer> ends = (outputs ? outgoing : incoming).stream().filter(c -> c.resource() == resource)
+                .map(c -> outputs ? c.toMachineId() : c.fromMachineId()).distinct().toList();
+        return new BalanceSource(outputs, resource, ends, ratios.get(resource));
+    }
+
+    private static java.util.Set<Resource> resourcesOf(List<Connection> connected, java.util.function.Predicate<Connection> filter,
+                                                       Map<Resource, Float> limited) {
+        java.util.Set<Resource> result = java.util.EnumSet.noneOf(Resource.class);
+        connected.stream().filter(filter).map(Connection::resource).filter(limited::containsKey).forEach(result::add);
+        return result;
+    }
+
     // when the machines on the other end of these connections were changed last (ports count as never)
     private long lastChanged(List<Connection> connected, boolean incoming) {
         return connected.stream()
@@ -416,22 +465,21 @@ public class Factory {
                 .max().orElse(0);
     }
 
-    // machines needed per connected resource (available / per machine); min over the resources (inputs) or max
-    // (outputs), NaN if every connected end is unlimited (open machine / sink)
-    private float ratio(Map<Resource, Float> perMinute, int quantity, List<Connection> connected,
-                        java.util.function.ToDoubleFunction<Connection> available, boolean max) {
+    // machines needed per connected resource (available / per machine), without resources whose connected ends are
+    // all unlimited (open machine / sink)
+    private Map<Resource, Float> ratios(Map<Resource, Float> perMinute, int quantity, List<Connection> connected,
+                                        java.util.function.ToDoubleFunction<Connection> available) {
         Map<Resource, Double> sums = new java.util.EnumMap<>(Resource.class);
         for (Connection c : connected) {
             sums.merge(c.resource(), available.applyAsDouble(c), Double::sum);
         }
-        float result = Float.NaN;
+        Map<Resource, Float> result = new java.util.EnumMap<>(Resource.class);
         for (Map.Entry<Resource, Double> e : sums.entrySet()) {
             float perMachine = perMinute.getOrDefault(e.getKey(), 0f) / quantity;
             if (perMachine <= EPSILON || e.getValue() >= Float.MAX_VALUE / 2) {
                 continue;
             }
-            float r = (float) (e.getValue() / perMachine);
-            result = Float.isNaN(result) ? r : (max ? Math.max(result, r) : Math.min(result, r));
+            result.put(e.getKey(), (float) (e.getValue() / perMachine));
         }
         return result;
     }

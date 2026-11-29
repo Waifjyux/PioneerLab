@@ -8,13 +8,16 @@ import com.vaadin.flow.component.html.AnchorTarget;
 import com.vaadin.flow.component.html.Div;
 import com.vaadin.flow.component.html.Span;
 import com.vaadin.flow.component.icon.VaadinIcon;
+import de.waifjyux.satisfactorycalculator.backend.ui.FactorySave;
 
 /**
  * Short explanation for the first visit (opens by itself once per browser) and behind the "?" in the top bar.
  */
 class HelpDialog extends Dialog {
 
-    HelpDialog() {
+    private static final String EXAMPLE = "/examples/starter-world.json";
+
+    HelpDialog(CalculatorState state) {
         setHeaderTitle("How PioneerLab works");
         setWidth("640px");
         setMaxWidth("95vw");
@@ -62,9 +65,35 @@ class HelpDialog extends Dialog {
         legal.setTarget(AnchorTarget.BLANK);
         Div links = new Div(privacy, legal);
         links.addClassName("pl-help-links");
+        // a small finished world (iron, copper, concrete, coal + biomass power) to look around in
+        Button example = new Button("Explore an example", VaadinIcon.EYE.create(), e -> {
+            Runnable load = () -> {
+                loadExample(state);
+                close();
+            };
+            if (state.getSave().getFactories().isEmpty()) {
+                load.run();
+            } else {
+                ConfirmDialogs.confirm("Load the example?", "It replaces your current world. Copy it first if you "
+                        + "want to keep it (World on the right edge).", "Load example", load);
+            }
+        });
+        example.addThemeVariants(ButtonVariant.LUMO_TERTIARY);
+        example.setTooltipText("A small finished world: iron, copper, concrete, coal and biomass power");
         Button ok = new Button("Let's build", e -> close());
         ok.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
-        getFooter().add(links, ok);
+        getFooter().add(links, example, ok);
+    }
+
+    static void loadExample(CalculatorState state) {
+        try (java.io.InputStream in = HelpDialog.class.getResourceAsStream(EXAMPLE)) {
+            state.setSave(FactorySave.fromJson(new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8)));
+        } catch (java.io.IOException ex) {
+            throw new java.io.UncheckedIOException(ex);
+        }
+        // show all of it (the graph keeps the view otherwise), after the new model is drawn
+        com.vaadin.flow.component.UI.getCurrent().getPage()
+                .executeJs("setTimeout(() => window.dispatchEvent(new Event('pl-fit-view')), 150)");
     }
 
     private static Div step(VaadinIcon icon, String title, String text) {

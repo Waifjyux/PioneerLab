@@ -126,6 +126,30 @@ factory-graph {
     box-shadow: 0 0 0 3px rgba(255, 209, 102, 0.25), 0 4px 14px var(--pl-shadow);
 }
 
+/* mouse on "Auto" in the selection bar: the machines it balances from */
+.react-flow__node .pl-machine.pl-balance-from {
+    position: relative;
+    border-color: var(--lumo-primary-color, #fa9549);
+    border-style: solid;
+    box-shadow: 0 0 0 4px rgba(250, 149, 73, 0.35), 0 4px 14px var(--pl-shadow);
+}
+
+.react-flow__node .pl-machine.pl-balance-from::after {
+    content: 'Balancing from here';
+    position: absolute;
+    top: -12px;
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 2px 8px;
+    border-radius: 6px;
+    background: var(--lumo-primary-color, #fa9549);
+    color: #1b1b1f;
+    font-size: 11px;
+    font-weight: 700;
+    white-space: nowrap;
+    pointer-events: none;
+}
+
 /* more delivered / sent than needed: only a hint (some players build for more on purpose), not an error */
 .pl-machine.pl-problem {
     border-color: var(--pl-warn);
