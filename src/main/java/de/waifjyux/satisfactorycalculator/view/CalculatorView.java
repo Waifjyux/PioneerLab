@@ -313,7 +313,8 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
                 : factory.getMachines().stream().mapToDouble(FactoryMachine::getY).max().orElse(0) + CELL_HEIGHT;
 
         java.util.Set<FactoryMachine> placedBefore = new java.util.HashSet<>(factory.getMachines());
-        Map<Resource, FactoryMachine> created = PlanBuilder.build(factory, plan);
+        PlanBuilder.Built built = PlanBuilder.buildAll(factory, plan);
+        Map<Resource, FactoryMachine> created = built.steps();
         // auto setup is done on purpose: what comes from outside / the product go to the factory ports right away
         factory.connectPorts(state.getSettings());
         if (created.isEmpty()) {
@@ -341,12 +342,22 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
             }
         }
 
+        // what uses up the left overs (processing machines, AWESOME Sink): one row below the chain, centred
+        List<FactoryMachine> leftoverRow = new ArrayList<>(built.processing());
+        if (built.sink() != null) {
+            leftoverRow.add(built.sink());
+        }
+        int leftoverOffset = Math.max(0, (width - leftoverRow.size()) / 2);
+        for (int i = 0; i < leftoverRow.size(); i++) {
+            leftoverRow.get(i).setPosition(originX + (leftoverOffset + i) * CELL_WIDTH, originY + depths.size() * CELL_HEIGHT);
+        }
+
         // machines without an item of their own (Resource Well Pressurizer) go next to their well extractors; they
         // were added in the same order as the extractors, so the n-th pressurizer belongs to the n-th well
         List<FactoryMachine> wells = factory.getMachines().stream()
                 .filter(m -> created.containsValue(m) && m.getMachine() == Machines.RESOURCE_WELL_EXTRACTOR).toList();
         List<FactoryMachine> extras = factory.getMachines().stream()
-                .filter(m -> !created.containsValue(m) && !placedBefore.contains(m)).toList();
+                .filter(m -> !created.containsValue(m) && !placedBefore.contains(m) && !leftoverRow.contains(m)).toList();
         for (int i = 0; i < extras.size(); i++) {
             FactoryMachine m = extras.get(i);
             FactoryMachine well = i < wells.size() ? wells.get(i) : null;

@@ -42,9 +42,23 @@ public final class PlanBuilder {
     }
 
     /**
+     * What was added: one machine group per item of the chain, the machines that use up left overs (same order as
+     * {@link Plan#processing()}) and the AWESOME Sink (null if nothing is sunk).
+     */
+    public record Built(Map<Resource, FactoryMachine> steps, List<FactoryMachine> processing, FactoryMachine sink) {
+    }
+
+    /**
      * Adds the machines and connections of the plan. Returns the new machine group per item.
      */
     public static Map<Resource, FactoryMachine> build(Factory factory, Plan plan) {
+        return buildAll(factory, plan).steps();
+    }
+
+    /**
+     * Adds the machines and connections of the plan, also the processing machines and the sink for left overs.
+     */
+    public static Built buildAll(Factory factory, Plan plan) {
         GameSettings settings = plan.request().settings();
         List<FactoryMachine> before = new ArrayList<>(factory.getMachines());
         Map<Resource, FactoryMachine> created = new EnumMap<>(Resource.class);
@@ -82,6 +96,11 @@ public final class PlanBuilder {
             for (Resource input : step.inputs().keySet()) {
                 List<FactoryMachine> suppliers = new ArrayList<>();
                 before.stream().filter(m -> !m.isOpen() && m.produces(input)).forEach(suppliers::add);
+                // a reused left over: first from the new machines that make it as byproduct / surplus
+                if (plan.reused().containsKey(input)) {
+                    created.values().stream().filter(m -> m != created.get(input) && m.produces(input))
+                            .forEach(suppliers::add);
+                }
                 if (created.containsKey(input)) {
                     suppliers.add(created.get(input));
                 }
@@ -89,14 +108,56 @@ public final class PlanBuilder {
                     if (factory.checkConnection(supplier.getId(), consumer.getId(), input) != null) {
                         continue;
                     }
-                    float amount = factory.getSuggestedAmount(supplier.getId(), consumer.getId(), input, settings);
-                    if (amount > EPSILON) {
-                        factory.connect(supplier.getId(), consumer.getId(), input, amount);
+                    connect(factory, supplier, consumer, input, settings);
+                }
+            }
+        }
+
+        // left overs: the processing machines get them after everything else of the chain is connected, their other
+        // inputs come from the steps (which were planned with that extra demand)
+        List<FactoryMachine> all = new ArrayList<>(created.values());
+        List<FactoryMachine> processing = new ArrayList<>();
+        for (ProductionPlanner.Processing p : plan.processing()) {
+            FactoryMachine machine = factory.addMachine(p.source().machine());
+            machine.setRecipe(p.source().recipe());
+            machine.setQuantity(p.quantity());
+            machine.setClockSpeed(p.clockSpeed());
+            for (Resource input : p.inputs().keySet()) {
+                List<FactoryMachine> suppliers = new ArrayList<>();
+                if (input != p.uses()) {
+                    before.stream().filter(m -> !m.isOpen() && m.produces(input)).forEach(suppliers::add);
+                }
+                all.stream().filter(m -> m.produces(input)).forEach(suppliers::add);
+                for (FactoryMachine supplier : suppliers) {
+                    if (factory.checkConnection(supplier.getId(), machine.getId(), input) == null) {
+                        connect(factory, supplier, machine, input, settings);
+                    }
+                }
+            }
+            all.add(machine);
+            processing.add(machine);
+        }
+
+        FactoryMachine sink = null;
+        if (!plan.sunk().isEmpty()) {
+            sink = factory.addMachine(de.waifjyux.satisfactorycalculator.backend.machine.Machines.AWESOME_SINK);
+            for (Resource item : plan.sunk().keySet()) {
+                for (FactoryMachine supplier : all) {
+                    if (supplier.produces(item) && factory.checkConnection(supplier.getId(), sink.getId(), item) == null) {
+                        connect(factory, supplier, sink, item, settings);
                     }
                 }
             }
         }
-        return created;
+        return new Built(created, processing, sink);
+    }
+
+    private static void connect(Factory factory, FactoryMachine from, FactoryMachine to, Resource item,
+                                GameSettings settings) {
+        float amount = factory.getSuggestedAmount(from.getId(), to.getId(), item, settings);
+        if (amount > EPSILON) {
+            factory.connect(from.getId(), to.getId(), item, amount);
+        }
     }
 
 }

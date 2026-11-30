@@ -6,6 +6,8 @@ import de.waifjyux.satisfactorycalculator.backend.planner.ProductionPlanner.Requ
 import de.waifjyux.satisfactorycalculator.backend.planner.ProductionPlanner.Source;
 import de.waifjyux.satisfactorycalculator.backend.planner.ProductionPlanner.Step;
 import de.waifjyux.satisfactorycalculator.backend.recipe.recipes.AssemblerRecipes;
+import de.waifjyux.satisfactorycalculator.backend.recipe.recipes.CoalGeneratorFuels;
+import de.waifjyux.satisfactorycalculator.backend.recipe.recipes.RefineryRecipes;
 import de.waifjyux.satisfactorycalculator.backend.recipe.recipes.ConstructorRecipes;
 import de.waifjyux.satisfactorycalculator.backend.resource.Resource;
 import de.waifjyux.satisfactorycalculator.backend.resource.ResourceQuality;
@@ -125,5 +127,145 @@ class ProductionPlannerTest {
             PlanBuilder.build(factory, plan);
             assertNotNull(plan.step(resource), resource.name());
         }
+    }
+
+    // Plastic leaves Heavy Oil Residue: made into Petroleum Coke, the coke burnt in Coal Generators (need water)
+    @Test
+    void leftoversAreProcessedAndBurnt() {
+        GameSettings settings = new GameSettings();
+        Map<Resource, Source> process = Map.of(
+                Resource.HEAVY_OIL_RESIDUE, new Source(Machines.REFINERY, RefineryRecipes.PETROLEUM_COKE),
+                Resource.PETROLEUM_COKE, new Source(Machines.COAL_GENERATOR, CoalGeneratorFuels.PETROLEUM_COKE));
+        Plan plan = ProductionPlanner.plan(new Request(Resource.PLASTIC, 20, settings, Map.of(), Set.of(),
+                Machines.MINER_MK1, ResourceQuality.NORMAL, true, Map.of(), process, Set.of(), Set.of()));
+
+        assertEquals(10f, plan.offered().get(Resource.HEAVY_OIL_RESIDUE), 0.001f);
+        assertEquals(30f, plan.offered().get(Resource.PETROLEUM_COKE), 0.001f);
+        assertEquals(2, plan.processing().size());
+        assertEquals(0.25f, plan.processing().get(0).clockSpeed(), 0.000001f);
+        assertEquals(2, plan.processing().get(1).quantity());
+        assertEquals(0.6f, plan.processing().get(1).clockSpeed(), 0.000001f);
+        assertTrue(plan.leftovers().isEmpty(), plan.leftovers().toString());
+        // the generators need 54 m³ water: planned like the rest of the chain
+        assertEquals(54f, plan.step(Resource.WATER).amountPerMinute(), 0.001f);
+
+        Factory factory = new Factory("Plan", 0, 0);
+        PlanBuilder.Built built = PlanBuilder.buildAll(factory, plan);
+        assertEquals(2, built.processing().size());
+        assertNull(built.sink());
+        assertTrue(factory.getProblems(settings).isEmpty(), factory.getProblems(settings).toString());
+        assertTrue(factory.getInputs(settings).isEmpty(), factory.getInputs(settings).toString());
+        assertEquals(Set.of(Resource.PLASTIC), factory.getOutputs(settings).keySet());
+        assertEquals(90f, factory.getPowerProduction(settings), 0.01f);
+    }
+
+    @Test
+    void leftoversIntoTheSink() {
+        GameSettings settings = new GameSettings();
+        Map<Resource, Source> process = Map.of(
+                Resource.HEAVY_OIL_RESIDUE, new Source(Machines.REFINERY, RefineryRecipes.PETROLEUM_COKE));
+        // fluids can not be sunk: Heavy Oil Residue in the sink set is ignored
+        Plan plan = ProductionPlanner.plan(new Request(Resource.PLASTIC, 20, settings, Map.of(), Set.of(),
+                Machines.MINER_MK1, ResourceQuality.NORMAL, true, Map.of(), process,
+                Set.of(Resource.PETROLEUM_COKE, Resource.HEAVY_OIL_RESIDUE), Set.of()));
+        assertEquals(Map.of(Resource.PETROLEUM_COKE, 30f), plan.sunk());
+
+        Factory factory = new Factory("Plan", 0, 0);
+        PlanBuilder.Built built = PlanBuilder.buildAll(factory, plan);
+        assertNotNull(built.sink());
+        assertEquals(30f, factory.getIncoming(built.sink().getId(), Resource.PETROLEUM_COKE), 0.001f);
+        assertTrue(factory.getProblems(settings).isEmpty(), factory.getProblems(settings).toString());
+        assertEquals(Set.of(Resource.PLASTIC), factory.getOutputs(settings).keySet());
+    }
+
+    // every left over of every craftable item can be processed with its first option without problems
+    @Test
+    void everyLeftoverCanBeProcessed() {
+        GameSettings settings = new GameSettings();
+        java.util.List<String> problems = new java.util.ArrayList<>();
+        for (Resource target : Resource.values()) {
+            if (ProductionPlanner.options(target, settings).stream().allMatch(Source::isExtractor)) {
+                continue;
+            }
+            Plan first = ProductionPlanner.plan(request(target, 10, settings, Set.of(), Map.of(), true));
+            Map<Resource, Source> process = new java.util.EnumMap<>(Resource.class);
+            first.offered().keySet().forEach(r -> ProductionPlanner.processOptions(r, settings).stream()
+                    .filter(s -> s.machine() != Machines.NUCLEAR_POWER_PLANT).findFirst()
+                    .ifPresent(s -> process.put(r, s)));
+            if (process.isEmpty()) {
+                continue;
+            }
+            Plan plan = ProductionPlanner.plan(new Request(target, 10, settings, Map.of(), Set.of(),
+                    Machines.MINER_MK1, ResourceQuality.NORMAL, true, Map.of(), process, Set.of(), Set.of()));
+            Factory factory = new Factory("Plan", 0, 0);
+            PlanBuilder.buildAll(factory, plan);
+            factory.getProblems(settings).forEach(p -> problems.add(target + ": " + p));
+            factory.getInputs(settings).forEach((r, missing) -> {
+                if (missing > plan.inputs().getOrDefault(r, 0f) + 0.01f) {
+                    problems.add(target + ": " + r + " missing " + missing);
+                }
+            });
+        }
+        assertEquals(java.util.List.of(), problems, problems.size() + " problems");
+    }
+
+    // Aluminum: the water of the Aluminum Scrap goes to the Alumina Solution, the silica of the Alumina Solution to
+    // the Aluminum Ingot -> less water extracted, less quartz mined, nothing goes out but the ingots
+    @Test
+    void aluminumReusesItsByproducts() {
+        GameSettings settings = new GameSettings();
+        Plan plan = ProductionPlanner.plan(new Request(Resource.ALUMINUM_INGOT, 60, settings, Map.of(), Set.of(),
+                Machines.MINER_MK1, ResourceQuality.NORMAL, true, Map.of(), Map.of(), Set.of(),
+                Set.of(Resource.WATER, Resource.SILICA)));
+        assertEquals(Set.of(Resource.WATER, Resource.SILICA), plan.reusable());
+        assertEquals(30f, plan.reused().get(Resource.WATER), 0.001f);
+        assertEquals(25f, plan.reused().get(Resource.SILICA), 0.001f);
+        assertTrue(plan.leftovers().isEmpty(), plan.leftovers().toString());
+        assertEquals(30f, plan.step(Resource.WATER).fromLeftover(), 0.001f);
+        assertEquals(60f, plan.step(Resource.WATER).built(), 0.001f);       // 90 needed, 30 from the scrap
+        assertEquals(50f, plan.step(Resource.SILICA).built(), 0.001f);      // 75 needed, 25 from the solution
+
+        Factory factory = new Factory("Plan", 0, 0);
+        PlanBuilder.build(factory, plan);
+        assertTrue(factory.getProblems(settings).isEmpty(), factory.getProblems(settings).toString());
+        assertTrue(factory.getInputs(settings).isEmpty(), factory.getInputs(settings).toString());
+        assertEquals(Map.of(Resource.ALUMINUM_INGOT, 60f), factory.getOutputs(settings));
+    }
+
+    // every reusable left over of every craftable item, both clock modes, alternates off / all
+    @Test
+    void everyLeftoverCanBeReused() {
+        java.util.List<String> problems = new java.util.ArrayList<>();
+        for (GameSettings.AltRecipes alternates : GameSettings.AltRecipes.values()) {
+            GameSettings settings = new GameSettings();
+            settings.setAltRecipes(alternates);
+            for (boolean exact : new boolean[]{true, false}) {
+                for (Resource target : Resource.values()) {
+                    if (ProductionPlanner.options(target, settings).stream().allMatch(Source::isExtractor)) {
+                        continue;
+                    }
+                    Plan first = ProductionPlanner.plan(request(target, 10, settings, Set.of(), Map.of(), exact));
+                    if (first.reusable().isEmpty()) {
+                        continue;
+                    }
+                    Plan plan = ProductionPlanner.plan(new Request(target, 10, settings, Map.of(), Set.of(),
+                            Machines.MINER_MK1, ResourceQuality.NORMAL, exact, Map.of(), Map.of(), Set.of(),
+                            first.reusable()));
+                    String name = target + " " + alternates + (exact ? " exact" : " whole");
+                    Factory factory = new Factory("Plan", 0, 0);
+                    PlanBuilder.build(factory, plan);
+                    factory.getProblems(settings).forEach(p -> problems.add(name + ": " + p));
+                    factory.getInputs(settings).forEach((r, missing) -> {
+                        if (missing > plan.inputs().getOrDefault(r, 0f) + 0.01f) {
+                            problems.add(name + ": " + r + " missing " + missing);
+                        }
+                    });
+                    if (factory.getOutputs(settings).getOrDefault(target, 0f) < 10 - 0.01f) {
+                        problems.add(name + ": makes " + factory.getOutputs(settings).get(target));
+                    }
+                }
+            }
+        }
+        assertEquals(java.util.List.of(), problems, problems.size() + " problems");
     }
 }

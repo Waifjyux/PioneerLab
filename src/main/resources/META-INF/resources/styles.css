@@ -1444,3 +1444,19 @@ vaadin-popover.pl-settings-popover {
 .pl-bar-tools vaadin-button {
     margin: 0;
 }
+
+/* Auto setup: what happens with the left overs */
+.pl-auto-left-head {
+    margin-top: 8px;
+    border-top: 1px solid var(--lumo-contrast-10pct);
+}
+
+.pl-auto-left-makes {
+    flex-basis: 100%;
+}
+
+.pl-auto-row-left .pl-auto-row-machines > div:first-child {
+    display: flex;
+    align-items: baseline;
+    gap: 4px 6px;
+}

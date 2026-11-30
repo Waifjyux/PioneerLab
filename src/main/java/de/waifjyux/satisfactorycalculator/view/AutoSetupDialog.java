@@ -18,6 +18,7 @@ import de.waifjyux.satisfactorycalculator.backend.planner.ProductionPlanner;
 import de.waifjyux.satisfactorycalculator.backend.planner.ProductionPlanner.Plan;
 import de.waifjyux.satisfactorycalculator.backend.planner.ProductionPlanner.Source;
 import de.waifjyux.satisfactorycalculator.backend.planner.ProductionPlanner.Step;
+import de.waifjyux.satisfactorycalculator.backend.recipe.GeneratorFuel;
 import de.waifjyux.satisfactorycalculator.backend.resource.Resource;
 import de.waifjyux.satisfactorycalculator.backend.resource.ResourceQuality;
 import de.waifjyux.satisfactorycalculator.backend.ui.Factory;
@@ -26,6 +27,7 @@ import de.waifjyux.satisfactorycalculator.backend.ui.GameSettings.AltRecipes;
 import de.waifjyux.satisfactorycalculator.backend.ui.SaveLimits;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.EnumMap;
@@ -36,6 +38,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 
 /**
  * "I need 10 Modular Frames / min": plans the whole chain and shows it as one list (ore on top, the item at the
@@ -66,7 +69,23 @@ class AutoSetupDialog extends Dialog {
 
     private final Map<Resource, Source> sources = new EnumMap<>(Resource.class);
     private final Set<Resource> asInput = EnumSet.noneOf(Resource.class);
+    // what happens with a left over item: missing = it goes out of the factory
+    private final Map<Resource, Source> process = new EnumMap<>(Resource.class);
+    private final Set<Resource> sink = EnumSet.noneOf(Resource.class);
+    private final Set<Resource> reuse = EnumSet.noneOf(Resource.class);
     private Plan plan;
+
+    /**
+     * Choice for a left over item: send it out (nothing set), use it in the chain itself, AWESOME Sink or a recipe /
+     * generator that uses it up.
+     */
+    private record Use(Kind kind, Source source) {
+        enum Kind { OUT, REUSE, SINK, PROCESS }
+
+        static final Use OUT = new Use(Kind.OUT, null);
+        static final Use REUSE = new Use(Kind.REUSE, null);
+        static final Use SINK = new Use(Kind.SINK, null);
+    }
 
     AutoSetupDialog(Factory factory, GameSettings worldSettings, Consumer<Set<String>> savePicked, Consumer<Plan> onBuild) {
         this.factory = factory;
@@ -99,6 +118,9 @@ class AutoSetupDialog extends Dialog {
         target.addValueChangeListener(e -> {
             sources.clear();
             asInput.clear();
+            process.clear();
+            sink.clear();
+            reuse.clear();
             target.setPrefixComponent(e.getValue() == null ? null : Icons.image(e.getValue(), 20));
             replan();
         });
@@ -181,6 +203,7 @@ class AutoSetupDialog extends Dialog {
     private void replan() {
         // a recipe picked for a step that is no longer allowed (alternates turned off) goes back to the default
         sources.values().removeIf(s -> s.recipe() != null && !settings.isAllowed(s.recipe()));
+        process.values().removeIf(s -> !settings.isAllowed(s.recipe()));
         updateOptionTexts();
         list.removeAll();
         totals.removeAll();
@@ -201,7 +224,7 @@ class AutoSetupDialog extends Dialog {
         Map<Resource, Float> existing = useExisting.isVisible() && useExisting.getValue()
                 ? PlanBuilder.existingSupply(factory, settings) : Map.of();
         plan = ProductionPlanner.plan(new ProductionPlanner.Request(item, perMinute.floatValue(), settings, sources,
-                asInput, miner.value, quality.value, exactClock.value, existing));
+                asInput, miner.value, quality.value, exactClock.value, existing, process, sink, reuse));
 
         // like in the factory: brought in + ore on top, the item at the bottom
         List<Step> steps = plan.steps().stream()
@@ -215,6 +238,17 @@ class AutoSetupDialog extends Dialog {
         title.addClassName("pl-auto-list-head");
         list.add(title);
         steps.forEach(s -> list.add(row(s)));
+        if (!plan.offered().isEmpty()) {
+            Span leftHead = new Span("Left over");
+            leftHead.addClassName("pl-auto-list-title");
+            Span leftSub = new Span("choose what happens with it");
+            leftSub.addClassName("pl-auto-muted");
+            Div leftTitle = new Div(leftHead, leftSub);
+            leftTitle.addClassName("pl-auto-list-head");
+            leftTitle.addClassName("pl-auto-left-head");
+            list.add(leftTitle);
+            plan.offered().forEach((r, v) -> list.add(leftoverRow(r, v)));
+        }
         updateTotals();
     }
 
@@ -242,7 +276,8 @@ class AutoSetupDialog extends Dialog {
         Span name = new Span(step.item().getDisplayName());
         name.addClassName("pl-auto-row-name");
         Span perMinute = new Span(Format.perMinute(step.item(), step.amountPerMinute())
-                + (step.fromExisting() > 0.001f ? " · " + Format.number(step.fromExisting()) + " from existing" : ""));
+                + (step.fromExisting() > 0.001f ? " · " + Format.number(step.fromExisting()) + " from existing" : "")
+                + (step.fromLeftover() > 0.001f ? " · " + Format.number(step.fromLeftover()) + " from left overs" : ""));
         perMinute.addClassName("pl-auto-muted");
         Div text = new Div(name, perMinute);
         text.addClassName("pl-auto-row-text");
@@ -366,6 +401,145 @@ class AutoSetupDialog extends Dialog {
         return item;
     }
 
+    // ---------- Left overs ----------
+
+    private Component leftoverRow(Resource resource, float amount) {
+        Span name = new Span(resource.getDisplayName());
+        name.addClassName("pl-auto-row-name");
+        Span perMinute = new Span(Format.perMinute(resource, amount));
+        perMinute.addClassName("pl-auto-muted");
+        Div text = new Div(name, perMinute);
+        text.addClassName("pl-auto-row-text");
+        Div item = new Div(Icons.image(resource, 28), text);
+        item.addClassName("pl-auto-row-item");
+
+        // the machines that use it up + what they make
+        Component machines;
+        ProductionPlanner.Processing used = plan.processing().stream().filter(p -> p.uses() == resource).findFirst()
+                .orElse(null);
+        if (used != null) {
+            Span count = new Span(used.quantity() + "\u00d7");
+            count.addClassName("pl-auto-count");
+            Div box = new Div(count, new Span(used.source().machine().getMachine().getName()));
+            if (Math.abs(used.clockSpeed() - 1f) > 0.000001f) {
+                Span clock = new Span("@ " + percent(used.clockSpeed()));
+                clock.addClassName("pl-auto-clock");
+                clock.setTitle("Clock speed of each machine: they use exactly what is left");
+                box.add(clock);
+            }
+            String makes = used.outputs().entrySet().stream()
+                    .map(e -> Format.perMinute(e.getKey(), e.getValue()) + " " + e.getKey().getDisplayName())
+                    .collect(Collectors.joining(", "));
+            Span result = new Span(makes.isEmpty() ? "makes power" : "makes " + makes);
+            result.addClassName("pl-auto-muted");
+            result.addClassName("pl-auto-left-makes");
+            machines = new Div(box, result);
+        } else if (plan.reused().containsKey(resource)) {
+            float rest = plan.leftovers().getOrDefault(resource, 0f);
+            machines = muted(Format.perMinute(resource, plan.reused().get(resource)) + " used in this factory"
+                    + (rest > 0.001f ? ", " + Format.perMinute(resource, rest) + " not needed, goes out" : ""));
+        } else if (reuse.contains(resource)) {
+            machines = muted("can not be used here, goes out of the factory");
+        } else if (plan.sunk().containsKey(resource)) {
+            machines = muted("into the AWESOME Sink");
+        } else if (process.containsKey(resource)) {
+            machines = muted("too little to run a machine, goes out of the factory");
+        } else {
+            machines = muted("goes out of the factory");
+        }
+        machines.getElement().getClassList().add("pl-auto-row-machines");
+
+        Component choice = useField(resource);
+        choice.getElement().getClassList().add("pl-auto-row-recipe");
+        Span empty = new Span();
+        empty.addClassName("pl-auto-row-toggle");
+
+        Div row = new Div(item, machines, choice, empty);
+        row.addClassName("pl-auto-row");
+        row.addClassName("pl-auto-row-left");
+        return row;
+    }
+
+    private Component useField(Resource resource) {
+        List<Use> options = new ArrayList<>();
+        if (plan.reusable().contains(resource)) {
+            options.add(Use.REUSE);
+        }
+        options.add(Use.OUT);
+        if (!resource.isFluid()) {
+            options.add(Use.SINK);
+        }
+        ProductionPlanner.processOptions(resource, settings).forEach(s -> options.add(new Use(Use.Kind.PROCESS, s)));
+        ComboBox<Use> field = new ComboBox<>();
+        field.setItems(options);
+        field.setItemLabelGenerator(this::useLabel);
+        field.setRenderer(new ComponentRenderer<>(this::useItem));
+        field.getStyle().set("--vaadin-combo-box-overlay-width", "460px");
+        field.setWidthFull();
+        field.setTooltipText("What happens with the " + resource.getDisplayName());
+        Source chosen = process.get(resource);
+        field.setValue(chosen != null
+                ? options.stream().filter(u -> chosen.equals(u.source())).findFirst().orElse(Use.OUT)
+                : reuse.contains(resource) && options.contains(Use.REUSE) ? Use.REUSE
+                : sink.contains(resource) && options.contains(Use.SINK) ? Use.SINK : Use.OUT);
+        long uses = options.stream().filter(u -> u.source() != null).count();
+        if (uses > 0) {
+            field.setHelperText(uses == 1 ? "1 recipe can use it" : uses + " recipes can use it");
+        }
+        field.addValueChangeListener(e -> {
+            if (!e.isFromClient() || e.getValue() == null) {
+                return;
+            }
+            process.remove(resource);
+            sink.remove(resource);
+            reuse.remove(resource);
+            switch (e.getValue().kind()) {
+                case REUSE -> reuse.add(resource);
+                case SINK -> sink.add(resource);
+                case PROCESS -> process.put(resource, e.getValue().source());
+                case OUT -> {
+                }
+            }
+            replan();
+        });
+        return field;
+    }
+
+    private String useLabel(Use use) {
+        switch (use.kind()) {
+            case OUT -> {
+                return "Send it out of the factory";
+            }
+            case REUSE -> {
+                return "Use it in this factory";
+            }
+            case SINK -> {
+                return "AWESOME Sink";
+            }
+            case PROCESS -> {
+            }
+        }
+        String machine = use.source().machine().getMachine().getName();
+        return use.source().recipe() instanceof GeneratorFuel
+                ? "Burn it in a " + machine : use.source().name() + " (" + machine + ")";
+    }
+
+    private Component useItem(Use use) {
+        if (use.source() == null || use.source().recipe() instanceof GeneratorFuel) {
+            Span name = new Span(useLabel(use));
+            name.addClassName("pl-recipe-name");
+            Span hint = new Span(switch (use.kind()) {
+                case OUT -> "Output port: bring it to another factory or decide later";
+                case REUSE -> "The chain needs it too: less of it is made or brought in";
+                case SINK -> "Destroys it and gives FICSIT coupons";
+                case PROCESS -> "Makes power";
+            });
+            hint.addClassName("pl-auto-muted");
+            return new Div(name, hint);
+        }
+        return sourceItem(use.source());
+    }
+
     // ---------- Totals ----------
 
     private void updateTotals() {
@@ -376,11 +550,18 @@ class AutoSetupDialog extends Dialog {
         float power = scratch.getPowerConsumption(settings);
         totals.add(part(VaadinIcon.COGS, buildings + (buildings == 1 ? " building" : " buildings")),
                 part(VaadinIcon.BOLT, Format.power(Math.abs(power)) + " power"));
+        float made = scratch.getPowerProduction(settings);
+        if (made > 0.001f) {
+            totals.add(part(VaadinIcon.BOLT, Format.power(made) + " made"));
+        }
         if (!plan.inputs().isEmpty()) {
             totals.add(amounts("Brought in", plan.inputs()));
         }
         if (!plan.leftovers().isEmpty()) {
-            totals.add(amounts("Left over", plan.leftovers()));
+            totals.add(amounts("Goes out", plan.leftovers()));
+        }
+        if (!plan.sunk().isEmpty()) {
+            totals.add(amounts("Sunk", plan.sunk()));
         }
         build.setText(buildings == 0 ? "Build" : "Build " + buildings + (buildings == 1 ? " building" : " buildings"));
         build.setEnabled(plan.steps().stream().anyMatch(s -> s.quantity() > 0));
