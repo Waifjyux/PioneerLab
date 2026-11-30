@@ -268,4 +268,83 @@ class ProductionPlannerTest {
         }
         assertEquals(java.util.List.of(), problems, problems.size() + " problems");
     }
+
+    // ---------- Power target ----------
+
+    private static Plan power(Source fuel, float megawatts, boolean exactClock) {
+        return ProductionPlanner.plan(new Request(null, 0, new GameSettings(), Map.of(), Set.of(), Machines.MINER_MK1,
+                ResourceQuality.NORMAL, exactClock, Map.of(), Map.of(), Set.of(), Set.of(),
+                new ProductionPlanner.Power(fuel, megawatts)));
+    }
+
+    // 300 MW from coal: 4 generators burn 60 coal (1 miner on a normal node) and 180 m3 water (2 extractors at 75 %)
+    @Test
+    void powerFromCoal() {
+        GameSettings settings = new GameSettings();
+        Plan plan = power(new Source(Machines.COAL_GENERATOR, CoalGeneratorFuels.COAL), 300, true);
+        assertEquals(4, plan.generators().quantity());
+        assertEquals(1f, plan.generators().clockSpeed(), 0.000001f);
+        assertEquals(60f, plan.step(Resource.COAL).amountPerMinute(), 0.001f);
+        assertEquals(1, plan.step(Resource.COAL).quantity());
+        assertEquals(2, plan.step(Resource.WATER).quantity());
+        assertEquals(0.75f, plan.step(Resource.WATER).clockSpeed(), 0.000001f);
+        assertTrue(plan.inputs().isEmpty());
+        assertTrue(plan.offered().isEmpty());
+
+        Factory factory = new Factory("Power", 0, 0);
+        PlanBuilder.Built built = PlanBuilder.buildAll(factory, plan);
+        assertNotNull(built.generators());
+        assertTrue(factory.getProblems(settings).isEmpty(), factory.getProblems(settings).toString());
+        assertTrue(factory.getInputs(settings).isEmpty(), factory.getInputs(settings).toString());
+        assertTrue(factory.getOutputs(settings).isEmpty(), factory.getOutputs(settings).toString());
+        assertEquals(300f, factory.getPowerProduction(settings), 0.01f);
+    }
+
+    // 100 MW = 1.33 generators: 2 at 66.6667 % (never less than asked), or 2 at 100 % with whole machines
+    @Test
+    void powerClockSpeed() {
+        Source coal = new Source(Machines.COAL_GENERATOR, CoalGeneratorFuels.COAL);
+        Plan exact = power(coal, 100, true);
+        assertEquals(2, exact.generators().quantity());
+        assertEquals(0.666667f, exact.generators().clockSpeed(), 0.000001f);
+        Plan whole = power(coal, 100, false);
+        assertEquals(2, whole.generators().quantity());
+        assertEquals(1f, whole.generators().clockSpeed(), 0.000001f);
+        assertEquals(30f, whole.step(Resource.COAL).amountPerMinute(), 0.001f);
+    }
+
+    // nuclear waste is a left over that can be sunk / processed like the others; leaves can not be made (from outside)
+    @Test
+    void powerWasteAndInputs() {
+        Plan nuclear = power(new Source(Machines.NUCLEAR_POWER_PLANT,
+                de.waifjyux.satisfactorycalculator.backend.recipe.recipes.NuclearPowerPlantFuels.URANIUM_FUEL_ROD), 2500, true);
+        assertEquals(10f, nuclear.offered().get(Resource.URANIUM_WASTE), 0.001f);
+        assertEquals(10f, nuclear.leftovers().get(Resource.URANIUM_WASTE), 0.001f);
+        Plan leaves = power(new Source(Machines.BIOMASS_BURNER,
+                de.waifjyux.satisfactorycalculator.backend.recipe.recipes.BiomassBurnerFuels.LEAVES), 60, true);
+        assertEquals(2, leaves.generators().quantity());
+        assertTrue(leaves.inputs().containsKey(Resource.LEAVES));
+    }
+
+    // every fuel: built without problems, makes at least the asked power
+    @Test
+    void everyFuelCanBePlanned() {
+        GameSettings settings = new GameSettings();
+        java.util.List<String> problems = new java.util.ArrayList<>();
+        for (Source fuel : ProductionPlanner.powerOptions()) {
+            for (boolean exact : new boolean[]{true, false}) {
+                Plan plan = power(fuel, 500, exact);
+                Factory factory = new Factory("Power", 0, 0);
+                PlanBuilder.buildAll(factory, plan);
+                factory.connectPorts(settings);
+                if (!factory.getProblems(settings).isEmpty()) {
+                    problems.add(fuel.name() + ": " + factory.getProblems(settings));
+                }
+                if (factory.getPowerProduction(settings) < 500 - 0.01f) {
+                    problems.add(fuel.name() + ": only " + factory.getPowerProduction(settings) + " MW");
+                }
+            }
+        }
+        assertEquals(java.util.List.of(), problems, problems.size() + " problems");
+    }
 }

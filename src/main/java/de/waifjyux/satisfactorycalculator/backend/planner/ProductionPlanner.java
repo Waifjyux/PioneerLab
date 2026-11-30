@@ -1,5 +1,6 @@
 package de.waifjyux.satisfactorycalculator.backend.planner;
 
+import de.waifjyux.satisfactorycalculator.backend.machine.MachinePowerConsumption;
 import de.waifjyux.satisfactorycalculator.backend.machine.MachineResourceExtraction;
 import de.waifjyux.satisfactorycalculator.backend.machine.Machines;
 import de.waifjyux.satisfactorycalculator.backend.recipe.GeneratorFuel;
@@ -44,11 +45,26 @@ public final class ProductionPlanner {
      * @param sink     left over items that go into an AWESOME Sink (fluids can not be sunk, they go out)
      * @param reuse    left over items that are used in the chain itself (e.g. the water of Aluminum Scrap for the
      *                 Alumina Solution): less of them is made / brought in
+     * @param power    power target instead of an item (then target is null): generators burning one fuel
      */
     public record Request(Resource target, float amountPerMinute, GameSettings settings, Map<Resource, Source> sources,
                           Set<Resource> asInput, Machines miner, ResourceQuality quality, boolean exactClock,
                           Map<Resource, Float> existing, Map<Resource, Source> process, Set<Resource> sink,
-                          Set<Resource> reuse) {
+                          Set<Resource> reuse, Power power) {
+
+        public Request(Resource target, float amountPerMinute, GameSettings settings, Map<Resource, Source> sources,
+                       Set<Resource> asInput, Machines miner, ResourceQuality quality, boolean exactClock,
+                       Map<Resource, Float> existing, Map<Resource, Source> process, Set<Resource> sink,
+                       Set<Resource> reuse) {
+            this(target, amountPerMinute, settings, sources, asInput, miner, quality, exactClock, existing, process,
+                    sink, reuse, null);
+        }
+
+        // a copy with other reused items
+        Request withReuse(Set<Resource> other) {
+            return new Request(target, amountPerMinute, settings, sources, asInput, miner, quality, exactClock,
+                    existing, process, sink, other, power);
+        }
 
         // everything left over goes out of the factory (output port)
         public Request(Resource target, float amountPerMinute, GameSettings settings, Map<Resource, Source> sources,
@@ -57,6 +73,35 @@ public final class ProductionPlanner {
             this(target, amountPerMinute, settings, sources, asInput, miner, quality, exactClock, existing, Map.of(),
                     Set.of(), Set.of());
         }
+    }
+
+    /**
+     * "I need 300 MW": generators of one kind burning one fuel ({@code source} = generator + its fuel recipe). The
+     * generators make the megawatts gross, what the fuel chain itself uses is not added.
+     */
+    public record Power(Source source, float megawatts) {
+
+        public Resource fuel() {
+            return source.recipe().getRecipe().inputs().getFirst().resource();
+        }
+
+        // MW of one generator at 100 %
+        public int perGenerator() {
+            return source.machine().as(MachinePowerConsumption.class).getPowerConsumption();
+        }
+    }
+
+    /**
+     * Every fuel that can be burnt for a power target: Coal, Fuel, Biomass and Nuclear generators (not the Alien
+     * Power Augmenter, it is no generator of its own; Geothermal needs no fuel).
+     */
+    public static List<Source> powerOptions() {
+        List<Source> result = new ArrayList<>();
+        for (Machines machine : List.of(Machines.COAL_GENERATOR, Machines.FUEL_GENERATOR, Machines.BIOMASS_BURNER,
+                Machines.NUCLEAR_POWER_PLANT)) {
+            machine.getRecipes().forEach(r -> result.add(new Source(machine, r)));
+        }
+        return result;
     }
 
     /**
@@ -121,10 +166,11 @@ public final class ProductionPlanner {
      * @param sunk       what goes into the AWESOME Sink
      * @param reused     what of the left overs is used in the chain itself
      * @param reusable   left over items the chain needs too (can be reused)
+     * @param generators the generators of a power target (null for an item target)
      */
     public record Plan(Request request, List<Step> steps, Map<Resource, Float> inputs, Map<Resource, Float> leftovers,
                        Map<Resource, Float> offered, List<Processing> processing, Map<Resource, Float> sunk,
-                       Map<Resource, Float> reused, Set<Resource> reusable) {
+                       Map<Resource, Float> reused, Set<Resource> reusable, Processing generators) {
 
         public Step step(Resource item) {
             return steps.stream().filter(s -> s.item() == item).findFirst().orElse(null);
@@ -213,6 +259,8 @@ public final class ProductionPlanner {
     // ---------- Planning ----------
 
     public static Plan plan(Request request) {
+        // a power target: the generators are fixed first, their fuel (+ water) is planned like extra demand
+        Processing generators = request.power() == null ? null : generators(request);
         // the machines that use up left overs need other inputs too (planned as extra demand); that can change what
         // is left over, so it is repeated until the extra demand stays the same (usually the second round)
         // reused left overs make the chain smaller, which can change the byproducts again: same rounds
@@ -221,10 +269,15 @@ public final class ProductionPlanner {
         Plan plan = null;
         boolean settled = false;
         for (int round = 0; round < 100 && !settled; round++) {
-            Plan core = core(request, extra, reuse);
+            Map<Resource, Float> demand = new EnumMap<>(Resource.class);
+            demand.putAll(extra);
+            if (generators != null) {
+                generators.inputs().forEach((r, v) -> demand.merge(r, v, Float::sum));
+            }
+            Plan core = core(request, demand, reuse);
             Map<Resource, Float> needed = new EnumMap<>(Resource.class);
             Map<Resource, Float> available = new EnumMap<>(Resource.class);
-            plan = useLeftovers(core, needed, available);
+            plan = useLeftovers(core, generators, needed, available);
             settled = same(extra, needed) && same(reuse, available);
             extra = needed;
             reuse = available;
@@ -246,16 +299,32 @@ public final class ProductionPlanner {
             Set<Resource> keep = EnumSet.noneOf(Resource.class);
             keep.addAll(request.reuse());
             keep.removeAll(broken);
-            Plan again = plan(new Request(request.target(), request.amountPerMinute(), request.settings(),
-                    request.sources(), request.asInput(), request.miner(), request.quality(), request.exactClock(),
-                    request.existing(), request.process(), request.sink(), keep));
+            Plan again = plan(request.withReuse(keep));
             Set<Resource> reusable = EnumSet.noneOf(Resource.class);
             reusable.addAll(again.reusable());
             reusable.removeAll(broken);
             plan = new Plan(request, again.steps(), again.inputs(), again.leftovers(), again.offered(),
-                    again.processing(), again.sunk(), again.reused(), reusable);
+                    again.processing(), again.sunk(), again.reused(), reusable, again.generators());
         }
         return plan;
+    }
+
+    // generators for the megawatts: whole generators, exact clock rounded UP (never less power than asked for)
+    private static Processing generators(Request request) {
+        Power power = request.power();
+        MachineRecipe fuel = power.source().recipe();
+        double machines = power.megawatts() / power.perGenerator();
+        int quantity = Math.max(1, (int) Math.ceil(machines - 1e-6));
+        double clock = 1;
+        if (request.exactClock()) {
+            clock = Math.max(0.01, Math.ceil(machines / quantity * 1_000_000d - 1e-6) / 1_000_000d);
+        }
+        double real = quantity * (double) (float) clock;
+        Map<Resource, Float> inputs = new LinkedHashMap<>();
+        fuel.getRecipe().inputs().forEach(in -> inputs.put(in.resource(), (float) (real * in.amountPerMinute())));
+        Map<Resource, Float> outputs = new LinkedHashMap<>();
+        fuel.getRecipe().outputs().forEach(out -> outputs.put(out.resource(), (float) (real * out.amountPerMinute())));
+        return new Processing(power.fuel(), power.source(), quantity, (float) clock, inputs, outputs);
     }
 
     private static boolean same(Map<Resource, Float> a, Map<Resource, Float> b) {
@@ -271,12 +340,20 @@ public final class ProductionPlanner {
 
     // reuses / processes / sinks the left overs of the core plan as the request says; the other inputs of the
     // processing machines are added to `needed`, what the chain makes of a reused item goes to `available`
-    private static Plan useLeftovers(Plan core, Map<Resource, Float> needed, Map<Resource, Float> available) {
+    private static Plan useLeftovers(Plan core, Processing generators, Map<Resource, Float> needed,
+                                     Map<Resource, Float> available) {
         Request request = core.request();
         GameSettings settings = request.settings();
         Map<Resource, Float> pool = new EnumMap<>(Resource.class);
         core.leftovers().forEach((r, v) -> pool.merge(r, v, Float::sum));
         Map<Resource, Float> offered = new LinkedHashMap<>(core.leftovers());
+        // the waste of nuclear power plants
+        if (generators != null) {
+            generators.outputs().forEach((r, v) -> {
+                pool.merge(r, v, Float::sum);
+                offered.merge(r, v, Float::sum);
+            });
+        }
         // core.offered() = the reusable byproducts (the step of the item only had its built part)
         Set<Resource> reusable = EnumSet.noneOf(Resource.class);
         Map<Resource, Float> reused = new EnumMap<>(Resource.class);
@@ -361,7 +438,8 @@ public final class ProductionPlanner {
             }
         }
         pool.values().removeIf(v -> v <= EPSILON);
-        return new Plan(request, core.steps(), core.inputs(), pool, offered, processing, sunk, reused, reusable);
+        return new Plan(request, core.steps(), core.inputs(), pool, offered, processing, sunk, reused, reusable,
+                generators);
     }
 
     // the chain for the target + the extra demand of the processing machines
@@ -370,7 +448,9 @@ public final class ProductionPlanner {
         Map<Resource, Source> chosen = new EnumMap<>(Resource.class);
         Map<Resource, List<Source>> options = new EnumMap<>(Resource.class);
         List<Resource> order = new ArrayList<>();                 // producers before consumers (post order)
-        visit(request.target(), request, chosen, options, order, EnumSet.noneOf(Resource.class));
+        if (request.target() != null) {
+            visit(request.target(), request, chosen, options, order, EnumSet.noneOf(Resource.class));
+        }
         // extra items after the target: their new producers come later in the post order, so walking it backwards
         // still visits every consumer before its producers
         for (Resource item : extra.keySet()) {
@@ -387,7 +467,9 @@ public final class ProductionPlanner {
         Map<Resource, Float> byproducts = new EnumMap<>(Resource.class);
         Map<Resource, Integer> quantities = new EnumMap<>(Resource.class);
         Map<Resource, Float> clocks = new EnumMap<>(Resource.class);
-        demand.put(request.target(), request.amountPerMinute());
+        if (request.target() != null) {
+            demand.put(request.target(), request.amountPerMinute());
+        }
         extra.forEach((r, v) -> demand.merge(r, v, Float::sum));
         for (int i = order.size() - 1; i >= 0; i--) {
             Resource item = order.get(i);
@@ -487,7 +569,8 @@ public final class ProductionPlanner {
                     depth.getOrDefault(item, -1), stepInputs.getOrDefault(item, Map.of())));
         }
         // core only: `offered` holds the reusable byproducts
-        return new Plan(request, steps, factoryInputs, leftovers, byproducts, List.of(), Map.of(), Map.of(), Set.of());
+        return new Plan(request, steps, factoryInputs, leftovers, byproducts, List.of(), Map.of(), Map.of(), Set.of(),
+                null);
     }
 
     // depth first from the target: picks the source of every item, avoids loops (an item that would need itself)

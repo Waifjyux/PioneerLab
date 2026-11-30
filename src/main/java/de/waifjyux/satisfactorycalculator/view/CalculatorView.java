@@ -317,7 +317,7 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
         Map<Resource, FactoryMachine> created = built.steps();
         // auto setup is done on purpose: what comes from outside / the product go to the factory ports right away
         factory.connectPorts(state.getSettings());
-        if (created.isEmpty()) {
+        if (created.isEmpty() && built.generators() == null) {
             Notifications.info("Nothing to build, the machines in the factory already make enough");
             return;
         }
@@ -330,16 +330,35 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
         // bottom row first, the rows above follow their consumers: a supplier goes above the input it feeds (an
         // input on the left side of the machine -> supplier more to the left), so the belts do not cross
         Map<Resource, Double> column = new java.util.EnumMap<>(Resource.class);
+        // the generators of a power target sit centred below the chain, their inputs count like a consumer
+        int generatorColumn = Math.max(0, (width - 1) / 2);
+        List<Resource> generatorInputs = plan.generators() == null ? List.of()
+                : plan.generators().inputs().keySet().stream().sorted().toList();
         for (int row = depths.size() - 1; row >= 0; row--) {
             List<ProductionPlanner.Step> line = new ArrayList<>(rows.get(row));
-            line.sort(Comparator.comparingDouble(s -> steps.stream()
-                    .filter(c -> c.inputs().containsKey(s.item()) && column.containsKey(c.item()))
-                    .mapToDouble(c -> column.get(c.item()) + inputOffset(c, s.item())).average().orElse(0)));
+            line.sort(Comparator.comparingDouble(s -> {
+                java.util.stream.DoubleStream.Builder at = java.util.stream.DoubleStream.builder();
+                steps.stream().filter(c -> c.inputs().containsKey(s.item()) && column.containsKey(c.item()))
+                        .forEach(c -> at.add(column.get(c.item()) + inputOffset(c, s.item())));
+                int g = generatorInputs.indexOf(s.item());
+                if (g >= 0) {
+                    at.add(generatorColumn + (g + 0.5) / generatorInputs.size() - 0.5);
+                }
+                return at.build().average().orElse(0);
+            }));
             int offset = (width - line.size()) / 2;
             for (int i = 0; i < line.size(); i++) {
                 column.put(line.get(i).item(), (double) offset + i);
                 created.get(line.get(i).item()).setPosition(originX + (offset + i) * CELL_WIDTH, originY + row * CELL_HEIGHT);
             }
+        }
+
+        // the generators of a power target: the bottom row of the chain (where the target item would be)
+        int chainRows = depths.size();
+        if (built.generators() != null) {
+            built.generators().setPosition(originX + generatorColumn * CELL_WIDTH,
+                    originY + chainRows * CELL_HEIGHT);
+            chainRows++;
         }
 
         // what uses up the left overs (processing machines, AWESOME Sink): one row below the chain, centred
@@ -349,7 +368,7 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
         }
         int leftoverOffset = Math.max(0, (width - leftoverRow.size()) / 2);
         for (int i = 0; i < leftoverRow.size(); i++) {
-            leftoverRow.get(i).setPosition(originX + (leftoverOffset + i) * CELL_WIDTH, originY + depths.size() * CELL_HEIGHT);
+            leftoverRow.get(i).setPosition(originX + (leftoverOffset + i) * CELL_WIDTH, originY + chainRows * CELL_HEIGHT);
         }
 
         // machines without an item of their own (Resource Well Pressurizer) go next to their well extractors; they
@@ -357,7 +376,8 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
         List<FactoryMachine> wells = factory.getMachines().stream()
                 .filter(m -> created.containsValue(m) && m.getMachine() == Machines.RESOURCE_WELL_EXTRACTOR).toList();
         List<FactoryMachine> extras = factory.getMachines().stream()
-                .filter(m -> !created.containsValue(m) && !placedBefore.contains(m) && !leftoverRow.contains(m)).toList();
+                .filter(m -> !created.containsValue(m) && !placedBefore.contains(m) && !leftoverRow.contains(m)
+                        && m != built.generators()).toList();
         for (int i = 0; i < extras.size(); i++) {
             FactoryMachine m = extras.get(i);
             FactoryMachine well = i < wells.size() ? wells.get(i) : null;
@@ -378,8 +398,10 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
         // everything new, also the pressurizers
         int buildings = factory.getMachines().stream().filter(m -> !placedBefore.contains(m))
                 .mapToInt(FactoryMachine::getQuantity).sum();
-        Notifications.success("Built " + buildings + " buildings for " + Format.number(plan.request().amountPerMinute())
-                + " " + plan.request().target().getDisplayName() + " / min" + (moves > 0 ? " (factory moved to make room)" : ""));
+        String what = plan.request().power() != null ? Format.power(plan.request().power().megawatts())
+                : Format.number(plan.request().amountPerMinute()) + " " + plan.request().target().getDisplayName() + " / min";
+        Notifications.success("Built " + buildings + " buildings for " + what
+                + (moves > 0 ? " (factory moved to make room)" : ""));
         state.dataChanged();
     }
 
@@ -568,7 +590,7 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
             });
             if (layoutValid()) {
                 int buildings = copies.values().stream().mapToInt(FactoryMachine::getQuantity).sum();
-                Notifications.info("Duplicated " + copies.size() + (copies.size() == 1 ? " machine" : " machines")
+                Notifications.success("Duplicated " + copies.size() + (copies.size() == 1 ? " machine" : " machines")
                         + (buildings > copies.size() ? " (" + buildings + " buildings)" : "") + ", drag them where they belong");
                 state.dataChanged();
                 state.selectMachines(factoryIndex, copies.values().stream().map(FactoryMachine::getId).toList());

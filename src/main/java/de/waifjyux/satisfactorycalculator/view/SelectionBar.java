@@ -129,14 +129,28 @@ class SelectionBar extends Div {
             if (shownCanConnect) {
                 Button ports = new Button("Connect to ports", VaadinIcon.CONNECT.create(), e -> {
                     int changed = state.getFactory().connectPorts(state.getSettings());
-                    Notifications.info(changed == 0 ? "Nothing is missing or left over"
-                            : changed + " belt" + (changed > 1 ? "s" : "") + " to the factory ports");
+                    if (changed == 0) {
+                        Notifications.info("Nothing is missing or left over");
+                    } else {
+                        Notifications.success(changed + " belt" + (changed > 1 ? "s" : "") + " to the factory ports");
+                    }
                     state.dataChanged();
                 });
                 ports.addThemeVariants(ButtonVariant.LUMO_TERTIARY);
                 ports.setTooltipText("Everything machines still miss comes from the input port (top), everything left over "
                         + "goes to the output port (bottom). Only now, later changes are not connected by themselves.");
                 add(ports);
+            }
+            // next to Connect to ports (the opposite action), also when everything is connected already
+            if (shownPorts) {
+                Button unlink = new Button("Remove ports", VaadinIcon.UNLINK.create(), e -> {
+                    int removed = state.getFactory().removePorts();
+                    Notifications.success(removed + " port belt" + (removed > 1 ? "s" : "") + " removed");
+                    state.dataChanged();
+                });
+                unlink.addThemeVariants(ButtonVariant.LUMO_TERTIARY);
+                unlink.setTooltipText("Removes every belt to / from the factory ports (input and output)");
+                add(unlink);
             }
         }
         Div tools = tools();
@@ -146,13 +160,6 @@ class SelectionBar extends Div {
                 return new BuildCostDialog(live.getName() == null || live.getName().isBlank() ? "Factory" : live.getName(),
                         live.getMachines());
             }));
-            if (factory.hasPorts()) {
-                tools.add(tool(VaadinIcon.UNLINK, "Remove ports: every belt to / from the factory ports (input and output)", () -> {
-                    int removed = state.getFactory().removePorts();
-                    Notifications.info(removed + " port belt" + (removed > 1 ? "s" : "") + " removed");
-                    state.dataChanged();
-                }));
-            }
         }
         tools.add(deleteButton(() -> deleteFactories(state, List.of(state.getSelectedFactoryIndex()))));
         add(tools);
@@ -489,7 +496,7 @@ class SelectionBar extends Div {
             if (fitClock && Math.abs(clockBefore - machine.getClockSpeed()) > 0.00001f) {
                 text += " at " + clock.getValue() + " %";
             }
-            Notifications.info(text);
+            Notifications.success(text);
             state.dataChanged();
         } catch (IllegalArgumentException ex) {
             Notifications.error(ex.getMessage());

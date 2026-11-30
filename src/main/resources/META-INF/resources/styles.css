@@ -1460,3 +1460,55 @@ vaadin-popover.pl-settings-popover {
     align-items: baseline;
     gap: 4px 6px;
 }
+
+/* ---------- Notifications (Notifications.java): top center below the top bar, panel look like the bars ---------- */
+/* the whole stack starts below the top bar (48 px), the cards close together */
+vaadin-notification-container {
+    padding-top: 54px;
+    --vaadin-notification-container-gap: 6px;
+}
+
+vaadin-notification-card::part(overlay) {
+    width: auto;
+    min-width: 260px;
+    max-width: min(560px, calc(100vw - 32px));
+    padding: 0;
+    background: var(--pl-panel);
+    border: 1px solid var(--pl-panel-border);
+    border-radius: 8px;
+    box-shadow: 0 8px 24px var(--pl-shadow);
+    overflow: hidden;
+}
+
+vaadin-notification-card::part(content) {
+    padding: 0;
+    width: 100%;
+}
+
+.pl-note {
+    --pl-note-color: var(--pl-muted);
+    box-sizing: border-box;
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 14px 8px 11px;
+    border-left: 3px solid var(--pl-note-color);
+    background: color-mix(in srgb, var(--pl-note-color) 14%, transparent);
+    color: var(--pl-text);
+    font-size: var(--lumo-font-size-s);
+    line-height: 1.4;
+    cursor: pointer;
+}
+
+.pl-note vaadin-icon {
+    flex: none;
+    width: 18px;
+    height: 18px;
+    color: var(--pl-note-color);
+}
+
+.pl-note-success { --pl-note-color: var(--pl-green); }
+.pl-note-info    { --pl-note-color: var(--pl-fluid); }
+.pl-note-warning { --pl-note-color: var(--pl-warn); }
+.pl-note-error   { --pl-note-color: var(--pl-red); }

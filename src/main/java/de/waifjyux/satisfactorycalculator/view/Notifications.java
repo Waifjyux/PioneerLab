@@ -1,31 +1,58 @@
 package de.waifjyux.satisfactorycalculator.view;
 
+import com.vaadin.flow.component.html.Div;
+import com.vaadin.flow.component.html.Span;
+import com.vaadin.flow.component.icon.VaadinIcon;
 import com.vaadin.flow.component.notification.Notification;
-import com.vaadin.flow.component.notification.NotificationVariant;
 
+/**
+ * Every message of the app: top center below the top bar, a panel like the selection bar, tinted with the color of
+ * its kind (css `.pl-note` in styles.css). A click closes it.
+ * success (green) = something was done, info (blue) = a hint / nothing happened, warning (yellow) = act on it soon,
+ * error (red) = refused / failed.
+ */
 final class Notifications {
 
+    private enum Kind {
+        SUCCESS(VaadinIcon.CHECK_CIRCLE), INFO(VaadinIcon.INFO_CIRCLE), WARNING(VaadinIcon.WARNING),
+        ERROR(VaadinIcon.EXCLAMATION_CIRCLE);
+
+        final VaadinIcon icon;
+
+        Kind(VaadinIcon icon) {
+            this.icon = icon;
+        }
+    }
+
     static void error(String message) {
-        show(message, NotificationVariant.LUMO_ERROR, 5000);
+        show(message, Kind.ERROR, 5000);
     }
 
     static void success(String message) {
-        show(message, NotificationVariant.LUMO_SUCCESS, 2500);
+        show(message, Kind.SUCCESS, 2500);
     }
 
     static void info(String message) {
-        show(message, NotificationVariant.LUMO_CONTRAST, 3500);
+        show(message, Kind.INFO, 3500);
     }
 
-    // longer and at the top, for things to act on (version mismatch, maintenance)
+    // longer, for things to act on (version mismatch, maintenance)
     static void warning(String message) {
-        Notification notification = Notification.show(message, 9000, Notification.Position.TOP_CENTER);
-        notification.addThemeVariants(NotificationVariant.LUMO_WARNING);
+        show(message, Kind.WARNING, 9000);
     }
 
-    private static void show(String message, NotificationVariant variant, int duration) {
-        Notification notification = Notification.show(message, duration, Notification.Position.BOTTOM_CENTER);
-        notification.addThemeVariants(variant);
+    private static void show(String message, Kind kind, int duration) {
+        Notification notification = new Notification();
+        notification.setPosition(Notification.Position.TOP_CENTER);
+        notification.setDuration(duration);
+        Span text = new Span(message);
+        text.addClassName("pl-note-text");
+        Div body = new Div(kind.icon.create(), text);
+        body.addClassName("pl-note");
+        body.addClassName("pl-note-" + kind.name().toLowerCase(java.util.Locale.ROOT));
+        body.addClickListener(e -> notification.close());
+        notification.add(body);
+        notification.open();
     }
 
     private Notifications() {

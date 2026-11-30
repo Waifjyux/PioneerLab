@@ -45,7 +45,8 @@ public final class PlanBuilder {
      * What was added: one machine group per item of the chain, the machines that use up left overs (same order as
      * {@link Plan#processing()}) and the AWESOME Sink (null if nothing is sunk).
      */
-    public record Built(Map<Resource, FactoryMachine> steps, List<FactoryMachine> processing, FactoryMachine sink) {
+    public record Built(Map<Resource, FactoryMachine> steps, List<FactoryMachine> processing, FactoryMachine sink,
+                        FactoryMachine generators) {
     }
 
     /**
@@ -116,15 +117,23 @@ public final class PlanBuilder {
         // left overs: the processing machines get them after everything else of the chain is connected, their other
         // inputs come from the steps (which were planned with that extra demand)
         List<FactoryMachine> all = new ArrayList<>(created.values());
+        // the generators of a power target, fed like processing machines (their waste can be processed / sunk)
+        FactoryMachine generators = null;
+        List<ProductionPlanner.Processing> groups = new ArrayList<>();
+        if (plan.generators() != null) {
+            groups.add(plan.generators());
+        }
+        groups.addAll(plan.processing());
         List<FactoryMachine> processing = new ArrayList<>();
-        for (ProductionPlanner.Processing p : plan.processing()) {
+        for (ProductionPlanner.Processing p : groups) {
+            boolean power = p == plan.generators();
             FactoryMachine machine = factory.addMachine(p.source().machine());
             machine.setRecipe(p.source().recipe());
             machine.setQuantity(p.quantity());
             machine.setClockSpeed(p.clockSpeed());
             for (Resource input : p.inputs().keySet()) {
                 List<FactoryMachine> suppliers = new ArrayList<>();
-                if (input != p.uses()) {
+                if (power || input != p.uses()) {
                     before.stream().filter(m -> !m.isOpen() && m.produces(input)).forEach(suppliers::add);
                 }
                 all.stream().filter(m -> m.produces(input)).forEach(suppliers::add);
@@ -135,7 +144,11 @@ public final class PlanBuilder {
                 }
             }
             all.add(machine);
-            processing.add(machine);
+            if (power) {
+                generators = machine;
+            } else {
+                processing.add(machine);
+            }
         }
 
         FactoryMachine sink = null;
@@ -149,7 +162,7 @@ public final class PlanBuilder {
                 }
             }
         }
-        return new Built(created, processing, sink);
+        return new Built(created, processing, sink, generators);
     }
 
     private static void connect(Factory factory, FactoryMachine from, FactoryMachine to, Resource item,

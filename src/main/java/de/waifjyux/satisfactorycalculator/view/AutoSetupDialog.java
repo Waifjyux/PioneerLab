@@ -53,8 +53,13 @@ class AutoSetupDialog extends Dialog {
     private final Consumer<Plan> onBuild;
     private final Consumer<Set<String>> savePicked;
 
+    private Seg<Boolean> powerMode;        // set in the constructor after the amount field (its listener reads it)
     private final ComboBox<Resource> target = new ComboBox<>("Make");
+    private final ComboBox<Source> fuel = new ComboBox<>("Burn");
     private final NumberField amount = new NumberField("Per minute");
+    // the amount field is shared, each mode keeps its own value
+    private double itemAmount = 10;
+    private double megawatts = 300;
     private final Seg<AltRecipes> alternates;
     private final Button editPicked = new Button();
     private final Span altHint = new Span();
@@ -125,16 +130,73 @@ class AutoSetupDialog extends Dialog {
             replan();
         });
 
-        amount.setValue(10d);
+        // ---- or power: generators + fuel ----
+        fuel.setItems(ProductionPlanner.powerOptions());
+        fuel.setItemLabelGenerator(AutoSetupDialog::fuelLabel);
+        fuel.setRenderer(new ComponentRenderer<>(s -> {
+            Span name = new Span(fuelLabel(s));
+            Span machine = new Span(s.machine().getMachine().getName() + " · "
+                    + Format.power(s.machine().as(de.waifjyux.satisfactorycalculator.backend.machine.MachinePowerConsumption.class)
+                    .getPowerConsumption()) + " each");
+            machine.addClassName("pl-auto-muted");
+            Span item = new Span(Icons.image(fuelItem(s), 20), new Div(name, machine));
+            item.addClassName("pl-resource-item");
+            return item;
+        }));
+        fuel.getStyle().set("--vaadin-combo-box-overlay-width", "360px");
+        fuel.setWidth("320px");
+        fuel.setMaxWidth("100%");
+        fuel.setValue(ProductionPlanner.powerOptions().getFirst());   // Coal in Coal-Powered Generators
+        fuel.setPrefixComponent(Icons.image(fuelItem(fuel.getValue()), 20));
+        fuel.setTooltipText("What the generators burn");
+        fuel.addValueChangeListener(e -> {
+            if (e.getValue() == null) {
+                return;
+            }
+            sources.clear();
+            asInput.clear();
+            process.clear();
+            sink.clear();
+            reuse.clear();
+            fuel.setPrefixComponent(Icons.image(fuelItem(e.getValue()), 20));
+            replan();
+        });
+        fuel.setVisible(false);
+
+        amount.setValue(itemAmount);
         // min 0 (not 0.01): the +/- buttons step from min, with 0.01 they went 10 -> 10.01; 0 is caught in replan
         amount.setMin(0);
         amount.setMax(SaveLimits.MAX_AMOUNT);
         amount.setStepButtonsVisible(true);
         amount.setSuffixComponent(new Span("/min"));
         amount.setWidth("160px");
-        amount.addValueChangeListener(e -> replan());
+        amount.addValueChangeListener(e -> {
+            if (e.getValue() != null) {
+                if (powerMode.value) {
+                    megawatts = e.getValue();
+                } else {
+                    itemAmount = e.getValue();
+                }
+            }
+            replan();
+        });
 
-        Div make = new Div(target, amount);
+        powerMode = new Seg<>("I need", List.of(false, true), power -> power ? "Power" : "Items", false, power -> {
+            target.setVisible(!power);
+            fuel.setVisible(power);
+            amount.setLabel(power ? "Power" : "Per minute");
+            amount.setSuffixComponent(new Span(power ? "MW" : "/min"));
+            sources.clear();
+            asInput.clear();
+            process.clear();
+            sink.clear();
+            reuse.clear();
+            amount.setValue(power ? megawatts : itemAmount);       // replans
+            replan();
+        });
+        powerMode.row.setTitle("Items: a chain that makes an item. Power: generators and everything that makes their fuel.");
+
+        Div make = new Div(target, fuel, amount);
         make.addClassName("pl-auto-make");
 
         // ---- alternate recipes ----
@@ -177,7 +239,9 @@ class AutoSetupDialog extends Dialog {
 
         list.addClassName("pl-auto-list");
         totals.addClassName("pl-auto-totals");
-        add(make, altBox, more, list, totals);
+        Div kind = new Div(powerMode.row);
+        kind.addClassName("pl-auto-kind");
+        add(kind, make, altBox, more, list, totals);
 
         build.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
         build.addClickListener(e -> {
@@ -188,6 +252,14 @@ class AutoSetupDialog extends Dialog {
         });
         getFooter().add(new Button("Cancel", e -> close()), build);
         replan();
+    }
+
+    private static String fuelLabel(Source source) {
+        return source.recipe().getRecipe().name();
+    }
+
+    private static Resource fuelItem(Source source) {
+        return source.recipe().getRecipe().inputs().getFirst().resource();
     }
 
     private void pickAlternates() {
@@ -207,11 +279,17 @@ class AutoSetupDialog extends Dialog {
         updateOptionTexts();
         list.removeAll();
         totals.removeAll();
-        Resource item = target.getValue();
+        boolean power = powerMode.value;
+        Resource item = power ? null : target.getValue();
+        Source burn = power ? fuel.getValue() : null;
         Double perMinute = amount.getValue();
-        if (item == null || perMinute == null || perMinute <= 0 || perMinute > SaveLimits.MAX_AMOUNT) {
+        if ((power ? burn == null : item == null) || perMinute == null || perMinute <= 0
+                || perMinute > SaveLimits.MAX_AMOUNT) {
             plan = null;
-            Span empty = new Span(item == null
+            Span empty = new Span(power
+                    ? burn == null ? "Pick what the generators burn. PioneerLab plans the generators and everything "
+                    + "that makes their fuel and water." : "Enter how many megawatts you need."
+                    : item == null
                     ? "Pick what you want to make. PioneerLab plans everything it needs, from the ore to the item, "
                     + "and builds it into the factory."
                     : "Enter how much you want per minute.");
@@ -223,8 +301,9 @@ class AutoSetupDialog extends Dialog {
         }
         Map<Resource, Float> existing = useExisting.isVisible() && useExisting.getValue()
                 ? PlanBuilder.existingSupply(factory, settings) : Map.of();
-        plan = ProductionPlanner.plan(new ProductionPlanner.Request(item, perMinute.floatValue(), settings, sources,
-                asInput, miner.value, quality.value, exactClock.value, existing, process, sink, reuse));
+        plan = ProductionPlanner.plan(new ProductionPlanner.Request(item, power ? 0 : perMinute.floatValue(), settings,
+                sources, asInput, miner.value, quality.value, exactClock.value, existing, process, sink, reuse,
+                power ? new ProductionPlanner.Power(burn, perMinute.floatValue()) : null));
 
         // like in the factory: brought in + ore on top, the item at the bottom
         List<Step> steps = plan.steps().stream()
@@ -232,12 +311,16 @@ class AutoSetupDialog extends Dialog {
                 .toList();
         Span head = new Span("Build plan");
         head.addClassName("pl-auto-list-title");
-        Span sub = new Span("from the ore at the top to " + item.getDisplayName() + " at the bottom");
+        Span sub = new Span("from the ore at the top to " + (power ? "the generators" : item.getDisplayName())
+                + " at the bottom");
         sub.addClassName("pl-auto-muted");
         Div title = new Div(head, sub);
         title.addClassName("pl-auto-list-head");
         list.add(title);
         steps.forEach(s -> list.add(row(s)));
+        if (plan.generators() != null) {
+            list.add(generatorRow(plan.generators()));
+        }
         if (!plan.offered().isEmpty()) {
             Span leftHead = new Span("Left over");
             leftHead.addClassName("pl-auto-list-title");
@@ -345,6 +428,39 @@ class AutoSetupDialog extends Dialog {
         if (isTarget) {
             row.addClassName("pl-auto-row-target");
         }
+        return row;
+    }
+
+    // the generators of a power target: last row, like the target item
+    private Component generatorRow(ProductionPlanner.Processing generators) {
+        Span name = new Span("Power");
+        name.addClassName("pl-auto-row-name");
+        Span made = new Span(Format.power(generators.quantity() * generators.clockSpeed()
+                * plan.request().power().perGenerator()) + " · burns " + Format.perMinute(generators.uses(),
+                generators.inputs().get(generators.uses())) + " " + generators.uses().getDisplayName());
+        made.addClassName("pl-auto-muted");
+        Div text = new Div(name, made);
+        text.addClassName("pl-auto-row-text");
+        Div item = new Div(Icons.image(generators.uses(), 28), text);
+        item.addClassName("pl-auto-row-item");
+
+        Span count = new Span(generators.quantity() + "\u00d7");
+        count.addClassName("pl-auto-count");
+        Div machines = new Div(count, new Span(generators.source().machine().getMachine().getName()));
+        if (Math.abs(generators.clockSpeed() - 1f) > 0.000001f) {
+            Span clock = new Span("@ " + percent(generators.clockSpeed()));
+            clock.addClassName("pl-auto-clock");
+            clock.setTitle("Clock speed of each generator");
+            machines.add(clock);
+        }
+        machines.addClassName("pl-auto-row-machines");
+        Span recipe = new Span();
+        recipe.addClassName("pl-auto-row-recipe");
+        Span toggle = new Span();
+        toggle.addClassName("pl-auto-row-toggle");
+        Div row = new Div(item, machines, recipe, toggle);
+        row.addClassName("pl-auto-row");
+        row.addClassName("pl-auto-row-target");
         return row;
     }
 
@@ -554,6 +670,12 @@ class AutoSetupDialog extends Dialog {
         if (made > 0.001f) {
             totals.add(part(VaadinIcon.BOLT, Format.power(made) + " made"));
         }
+        if (plan.generators() != null) {
+            // the miners / extractors / refineries of the fuel use some of it: what is left for the other factories
+            Component net = part(VaadinIcon.PLUG, Format.power(made - Math.abs(power)) + " left for your other factories");
+            net.getElement().setAttribute("title", "Made by the generators minus what the machines for the fuel use");
+            totals.add(net);
+        }
         if (!plan.inputs().isEmpty()) {
             totals.add(amounts("Brought in", plan.inputs()));
         }
@@ -564,7 +686,7 @@ class AutoSetupDialog extends Dialog {
             totals.add(amounts("Sunk", plan.sunk()));
         }
         build.setText(buildings == 0 ? "Build" : "Build " + buildings + (buildings == 1 ? " building" : " buildings"));
-        build.setEnabled(plan.steps().stream().anyMatch(s -> s.quantity() > 0));
+        build.setEnabled(plan.generators() != null || plan.steps().stream().anyMatch(s -> s.quantity() > 0));
     }
 
     private static Component part(VaadinIcon icon, String text) {
