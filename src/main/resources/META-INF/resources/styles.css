@@ -1485,6 +1485,7 @@ vaadin-notification-card::part(content) {
     width: 100%;
 }
 
+/* every message in the PioneerLab orange, only the icon (shape + color) tells the kind */
 .pl-note {
     --pl-note-color: var(--pl-muted);
     box-sizing: border-box;
@@ -1493,8 +1494,8 @@ vaadin-notification-card::part(content) {
     align-items: center;
     gap: 10px;
     padding: 8px 14px 8px 11px;
-    border-left: 3px solid var(--pl-note-color);
-    background: color-mix(in srgb, var(--pl-note-color) 14%, transparent);
+    border-left: 3px solid var(--pl-item);
+    background: color-mix(in srgb, var(--pl-item) 12%, transparent);
     color: var(--pl-text);
     font-size: var(--lumo-font-size-s);
     line-height: 1.4;
