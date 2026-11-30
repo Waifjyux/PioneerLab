@@ -31,8 +31,27 @@ public class FactoryGraph extends ReactAdapterComponent implements HasSize {
 
     // imports = what the factory needs from outside (connected = linked from other factories), exports = what it has
     // left (connected = linked to other factories)
+    // logistics = the factory is in the logistics mode (port chips take belts, see Logistics)
     public record FactoryBox(int index, String name, double x, double y, double width, double height,
-                             String power, List<Port> imports, List<Port> exports, boolean selected) {
+                             String power, List<Port> imports, List<Port> exports, boolean selected, boolean logistics) {
+    }
+
+    // Logistics mode: a group is drawn as its single machines. cells = width in grid cells, columns = connector columns
+    // per machine (65 px each), offset = column of a connector inside its machine
+    public record LxPort(String handle, String name, String icon, boolean fluid, int offset) {
+    }
+
+    // ratio = how fast this machine runs (0..1), status = "full" / "partial" / "stopped", tip = why
+    public record LxMachine(int index, float ratio, String label, String status, String tip, String possible) {
+    }
+
+    public record Lx(int cells, int columns, List<LxPort> inputs, List<LxPort> outputs, List<LxMachine> machines) {
+    }
+
+    // splitter / merger / junction of the logistics mode, x / y = top left corner of its sub cell
+    public record PartNode(int factory, int id, String type, String name, double x, double y, String resource,
+                           String icon, String flow, boolean fluid, boolean selected, String tip, int rotation,
+                           List<String> connected) {
     }
 
     // openInputs / openOutputs: machine without recipe yet, resources it can still take / send (null otherwise)
@@ -41,16 +60,19 @@ public class FactoryGraph extends ReactAdapterComponent implements HasSize {
                               boolean missing, double x, double y,
                               List<Port> inputs, List<Port> outputs, boolean acceptsAnyItem,
                               List<String> openInputs, List<String> openOutputs,
-                              boolean selected, boolean problem) {
+                              boolean selected, boolean problem, Lx lx) {
     }
 
     // kind = "belt" (between machines of a factory), "link" (between two factories), "feed" (factory input port ->
     // machine that still misses it) or "collect" (machine with something left -> factory output port); feed / collect
     // are not stored, they follow from what is missing / left
     // transport = belts / pipes needed per tier (shown when hovering the connection)
+    // kind "lbelt" = belt / pipe of the logistics mode: fromHandle / toHandle = the connectors, tier = "Mk.2",
+    // load = "75 %" (problem = too small, the load is then what would go over it)
     public record Edge(String id, String kind, String from, String to, String resource, String name, String icon,
                        String label, boolean fluid, List<TransportRow> transport, boolean selected, boolean problem,
-                       String color) {  // color = pipe color of a fluid (null for items)
+                       String color,  // color = pipe color of a fluid (null for items)
+                       String fromHandle, String toHandle, String tier, String load) {
     }
 
     // e.g. "Mk.1", 2 (belts), "75 %", best = smallest tier where one belt / pipe is enough
@@ -66,7 +88,7 @@ public class FactoryGraph extends ReactAdapterComponent implements HasSize {
 
     public record Model(List<FactoryBox> factories, List<MachineNode> machines, List<Edge> edges,
                         List<PaletteEntry> palette, List<String> images, List<String> fluids,
-                        List<Mark> marks, long version) {
+                        List<Mark> marks, long version, List<PartNode> parts) {
     }
 
     // ---------- Events from the client ----------
@@ -79,6 +101,10 @@ public class FactoryGraph extends ReactAdapterComponent implements HasSize {
     }
 
     public record ConnectEvent(String from, String to, String resource) {
+    }
+
+    // logistics mode: a belt between two connectors (node ids + handle ids)
+    public record BeltEvent(String from, String fromHandle, String to, String toHandle) {
     }
 
     // id = node / edge id, empty = nothing selected; add = Ctrl was held (machine is added to / taken out of the selection)
@@ -109,7 +135,7 @@ public class FactoryGraph extends ReactAdapterComponent implements HasSize {
     }
 
     public FactoryGraph() {
-        setState("model", new Model(List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), 0));
+        setState("model", new Model(List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), 0, List.of()));
         getElement().getStyle().set("display", "block");
     }
 
@@ -123,6 +149,10 @@ public class FactoryGraph extends ReactAdapterComponent implements HasSize {
 
     public void onConnect(SerializableConsumer<ConnectEvent> listener) {
         listen("graph-connect", ConnectEvent.class, listener);
+    }
+
+    public void onBelt(SerializableConsumer<BeltEvent> listener) {
+        listen("graph-belt", BeltEvent.class, listener);
     }
 
     public void onSelect(SerializableConsumer<SelectEvent> listener) {

@@ -50,6 +50,9 @@ public class Factory {
     private double y;
     private List<FactoryMachine> machines = new ArrayList<>();
     private List<Connection> connections = new ArrayList<>();
+    // logistics mode (every machine on its own, belts with tiers, splitters / mergers), null = simple mode. In the
+    // logistics mode the connections are derived from the simulated flow (refresh), see LogisticsSimulation
+    private de.waifjyux.satisfactorycalculator.backend.logistics.Logistics logistics;
 
     public Factory(String name, int gridX, int gridY) {
         this.name = name;
@@ -60,6 +63,24 @@ public class Factory {
     public void setPosition(double x, double y) {
         this.x = x;
         this.y = y;
+    }
+
+    // ---------- Logistics mode ----------
+
+    @JsonIgnore
+    public boolean isLogisticsMode() {
+        return logistics != null;
+    }
+
+    // logistics mode: removes belts that no longer fit, simulates the flow and replaces the connections by it
+    public void refresh(GameSettings settings) {
+        if (logistics == null) {
+            return;
+        }
+        de.waifjyux.satisfactorycalculator.backend.logistics.LogisticsEditor.removeInvalid(this, settings);
+        var result = de.waifjyux.satisfactorycalculator.backend.logistics.LogisticsSimulation.run(this, settings);
+        logistics.setResult(result);
+        connections = new ArrayList<>(result.connections());
     }
 
     // ---------- Machines ----------
@@ -313,6 +334,11 @@ public class Factory {
             if ((outgoing ? c.fromMachineId() : c.toMachineId()) == machineId) {
                 result.add(c.resource());
             }
+        }
+        // logistics mode: the connections are derived from the flow (an open machine has none), the belts at its
+        // connectors count too
+        if (logistics != null) {
+            result.addAll(de.waifjyux.satisfactorycalculator.backend.logistics.LogisticsGrid.beltResources(this, machineId, outgoing));
         }
         return result;
     }

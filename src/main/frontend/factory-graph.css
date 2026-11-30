@@ -755,3 +755,273 @@ factory-graph {
     70% { opacity: 1; }
     100% { opacity: 0; }
 }
+
+/* ---------- Logistics mode ---------- */
+
+/* a group as its single machines: the box spans its cells (4 connector columns of 65 px each) */
+.pl-lx-cell {
+    padding: 0 4px;  /* the node is the box itself (sub grid) */
+}
+
+.pl-lx-machine {
+    position: relative;
+}
+
+/* one stripe per machine, colored by how fast it runs */
+.pl-lx-stripe {
+    position: absolute;
+    top: 3px;
+    bottom: 3px;
+    border-radius: 5px;
+    border: 1px dashed color-mix(in srgb, var(--pl-border) 70%, transparent);
+    pointer-events: all;
+    z-index: 0;
+}
+
+.pl-lx-stripe.pl-lx-partial {
+    background: color-mix(in srgb, var(--pl-warn) 12%, transparent);
+}
+
+.pl-lx-stripe.pl-lx-stopped {
+    background: color-mix(in srgb, var(--pl-red) 12%, transparent);
+}
+
+.pl-lx-ratio {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 26px;
+    text-align: center;
+    font-size: 10px;
+    font-weight: 700;
+    color: var(--pl-green);
+}
+
+.pl-lx-partial .pl-lx-ratio { color: var(--pl-warn); }
+/* what the machine could make at 100 % and the unit: grey behind what it really makes */
+.pl-lx-ratio .pl-lx-possible,
+.pl-lx-ratio .pl-lx-unit { color: var(--pl-muted); font-weight: 600; }
+.pl-lx-stopped .pl-lx-ratio { color: var(--pl-red); }
+
+.pl-lx-port {
+    position: absolute;
+    transform: translateX(-50%);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    pointer-events: all;
+    z-index: 2;
+    font-size: 11px;
+    color: var(--pl-muted);
+}
+
+.pl-lx-port-in {
+    top: 0;
+}
+
+.pl-lx-port-in img,
+.pl-lx-port-in span {
+    margin-top: 9px;
+}
+
+.pl-lx-port-out {
+    bottom: 0;
+    flex-direction: column;
+}
+
+.pl-lx-port-out img,
+.pl-lx-port-out span {
+    margin-bottom: 9px;
+}
+
+/* free connector of a machine without recipe: the recipe follows from the belt dragged here */
+.pl-lx-port-free span {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--pl-item);
+}
+
+.pl-lx-body {
+    position: relative;
+    z-index: 1;
+    flex: 1;
+    pointer-events: none;
+    padding: 30px 10px 40px;
+    justify-content: center;
+}
+
+/* sub cell of a splitter / merger / junction, the part in its middle */
+.pl-subcell {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+}
+
+.pl-part {
+    pointer-events: all;
+    position: relative;
+    width: 40px;
+    height: 40px;
+    box-sizing: border-box;
+    border-radius: 8px;
+    background: var(--pl-machine-bg);
+    border: 2px solid var(--pl-border);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--pl-item);
+    box-shadow: 0 3px 10px var(--pl-shadow);
+}
+
+.pl-part.pl-part-SPLITTER,
+.pl-part.pl-part-OVERFLOW_SPLITTER {
+    color: var(--pl-item);
+}
+
+.pl-part.pl-part-MERGER {
+    color: var(--pl-green);
+}
+
+.pl-part.pl-part-JUNCTION {
+    border-radius: 50%;
+    color: var(--pl-fluid);
+}
+
+.pl-part.pl-part-empty {
+    border-style: dashed;
+}
+
+.pl-part.pl-selected {
+    border-color: var(--pl-select);
+    box-shadow: 0 0 0 3px rgba(255, 209, 102, 0.25), 0 3px 10px var(--pl-shadow);
+}
+
+.pl-part-flow {
+    margin-top: 6px;
+    pointer-events: none;
+    font-size: 9px;
+    font-weight: 700;
+    color: var(--pl-muted);
+    background: var(--pl-label-bg);
+    border-radius: 4px;
+    padding: 0 4px;
+    white-space: nowrap;
+}
+
+.pl-graph .pl-handle.pl-part-handle {
+    width: 10px;
+    height: 10px;
+}
+
+/* inputs hollow, outputs filled */
+.pl-graph .pl-handle.pl-part-handle:not(.pl-part-out) {
+    background: var(--pl-machine-bg);
+    border: 2px solid var(--pl-item);
+}
+
+.pl-graph .pl-handle.pl-part-handle.pl-fluid:not(.pl-part-out) {
+    border-color: var(--pl-fluid);
+}
+
+.pl-graph .pl-handle.pl-port-handle {
+    width: 12px;
+    height: 12px;
+}
+
+.pl-chip.pl-free-port {
+    border-style: dashed;
+    opacity: 0.9;
+}
+
+.pl-edge-label.pl-lx-label {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    font-size: 10px;
+    font-weight: 600;
+    padding: 1px 4px;
+    z-index: 5;
+    opacity: 0.9;
+}
+
+.pl-lx-tip {
+    margin-top: 6px;
+}
+
+.pl-lx-tip-warn {
+    color: var(--pl-warn);
+    margin-top: 2px;
+}
+
+.pl-palette-part {
+    display: flex;
+    width: 40px;
+    height: 40px;
+    align-items: center;
+    justify-content: center;
+    color: var(--pl-item);
+}
+
+/* the symbol of a turned splitter / merger */
+.pl-part-turn {
+    display: flex;
+    transition: transform 0.15s ease-out;
+}
+
+/* ---------- Logistics mode: tidier belts ---------- */
+
+/* thinner than the belts of the simple mode: many belts run close together in a balancer */
+.pl-line-base.pl-lx-line.pl-belt,
+.pl-line-base.pl-lx-line.pl-pipe {
+    stroke-width: 9;
+}
+
+.pl-line-top.pl-lx-line.pl-belt,
+.pl-line-top.pl-lx-line.pl-pipe {
+    stroke-width: 5;
+}
+
+.pl-graph .react-flow__edge-path.pl-line-flow.pl-lx-line.pl-belt {
+    stroke-width: 2;
+    stroke-dasharray: 2 10;
+}
+
+.pl-graph .react-flow__edge-path.pl-line-flow.pl-lx-line.pl-pipe {
+    stroke-width: 1.5;
+}
+
+/* focus: the mouse is on a belt / part / machine, the belts that have nothing to do with it fade */
+.pl-lx-line.pl-dimmed {
+    opacity: 0.18;
+    transition: opacity 0.12s;
+}
+
+/* small number where the belt arrives, the full chip comes on hover */
+.pl-lx-quiet {
+    position: absolute;
+    pointer-events: none;
+    font-size: 9px;
+    font-weight: 700;
+    color: var(--pl-muted);
+    text-shadow: 0 0 3px var(--pl-bg), 0 0 3px var(--pl-bg);
+    white-space: nowrap;
+}
+
+.pl-lx-quiet.pl-problem {
+    color: var(--pl-warn);
+}
+
+/* sides of a splitter / merger without belt: small and faint, full size on hover of the part or while a belt is drawn */
+/* `scale`, not `transform`: React Flow places right / bottom handles with their own transform */
+.pl-graph .pl-handle.pl-part-handle.pl-part-free {
+    opacity: 0.25;
+    scale: 0.6;
+    transition: opacity 0.12s, scale 0.12s;
+}
+
+.pl-graph .react-flow__node-part:hover .pl-handle.pl-part-handle.pl-part-free,
+.pl-graph:has(.react-flow__connection) .pl-handle.pl-part-handle.pl-part-free {
+    opacity: 1;
+    scale: 1;
+}

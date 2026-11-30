@@ -43,11 +43,16 @@ class SelectionBar extends Div {
     private boolean shownCanConnect;             // ... Connect to ports only when something is still free
     private final java.util.function.IntConsumer autoSetup;
     private final Runnable duplicate;
+    // logistics mode: (factory index, "logistics" / "simple" / "rebuild"), see CalculatorView.logisticsAction
+    private final java.util.function.BiConsumer<Integer, String> logistics;
+    private boolean shownLogistics;
 
-    SelectionBar(CalculatorState state, java.util.function.IntConsumer autoSetup, Runnable duplicate) {
+    SelectionBar(CalculatorState state, java.util.function.IntConsumer autoSetup, Runnable duplicate,
+                 java.util.function.BiConsumer<Integer, String> logistics) {
         this.state = state;
         this.autoSetup = autoSetup;
         this.duplicate = duplicate;
+        this.logistics = logistics;
         addClassName("pl-selection");
         transportOverview.addClassName("pl-transport");
         state.addListener(this, change -> {
@@ -56,12 +61,17 @@ class SelectionBar extends Div {
             boolean factoryChanged = change == CalculatorState.Change.DATA && state.isFactorySelected()
                     && state.getSelectedMachine() == null && state.getSelectedConnection() == null && state.getSelectedLink() == null
                     && (shownEmptyFactory != state.getFactory().getMachines().isEmpty() || shownPorts != state.getFactory().hasPorts()
-                        || shownCanConnect != state.getFactory().canConnectPorts(state.getSettings()));
-            if (change != CalculatorState.Change.DATA || factoryChanged) {
+                        || shownCanConnect != state.getFactory().canConnectPorts(state.getSettings())
+                        || shownLogistics != state.getFactory().isLogisticsMode());
+            // belt / part: the bar shows the flow, it only has buttons (rebuilding does not take the focus from typing)
+            boolean logisticsShown = change == CalculatorState.Change.DATA
+                    && (state.getSelectedBelt() != null || state.getSelectedPart() != null);
+            if (change != CalculatorState.Change.DATA || factoryChanged || logisticsShown) {
                 rebuild();
             } else {
                 updateTransport();
                 updateBalanceHint();
+                updateRunning();
             }
         });
         rebuild();
@@ -70,6 +80,7 @@ class SelectionBar extends Div {
     private void rebuild() {
         removeAll();
         balanceAuto = null;
+        running = null;
         if (state.isMultiSelection()) {
             buildMachines(state.getSelectedMachines());
         } else if (state.getSelectedMachine() != null) {
@@ -78,6 +89,10 @@ class SelectionBar extends Div {
             buildConnection(state.getSelectedConnection());
         } else if (state.getSelectedLink() != null) {
             buildLink(state.getSelectedLink());
+        } else if (state.getSelectedBelt() != null) {
+            buildBelt(state.getSelectedBelt());
+        } else if (state.getSelectedPart() != null) {
+            buildPart(state.getSelectedPart());
         } else if (state.isFactorySelected()) {
             buildFactory(state.getFactory());
         }
@@ -116,14 +131,23 @@ class SelectionBar extends Div {
             state.dataChanged();
         });
         name.setWidth("260px");
-        add(title("Factory"), name);
+        add(title("Factory"), name, modeSwitch(factory));
+        shownLogistics = factory.isLogisticsMode();
+        if (factory.isLogisticsMode() && !factory.getMachines().isEmpty()) {
+            Button again = new Button("Lay belts again", VaadinIcon.REFRESH.create(),
+                    e -> logistics.accept(state.getSelectedFactoryIndex(), "rebuild"));
+            again.addThemeVariants(ButtonVariant.LUMO_TERTIARY);
+            again.setTooltipText("Removes all belts, splitters and mergers of this factory and lays them again as "
+                    + "manifolds (e.g. after you added machines)");
+            add(again);
+        }
         if (factory.getMachines().isEmpty()) {
             // only for an empty factory, it builds a whole chain
             Button auto = new Button("Auto setup", VaadinIcon.MAGIC.create(), e -> autoSetup.accept(state.getSelectedFactoryIndex()));
             auto.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
             auto.setTooltipText("Plan and build a production chain, e.g. 40 Modular Frames per minute");
             add(auto);
-        } else {
+        } else if (!factory.isLogisticsMode()) {
             // nothing goes to the factory ports by itself, only when asked for; the button is only there when
             // a machine still misses something or has something left (gone again once everything is connected)
             if (shownCanConnect) {
@@ -165,6 +189,187 @@ class SelectionBar extends Div {
         add(tools);
     }
 
+    // Simple / Logistics: how the belts of the factory are planned
+    private Component modeSwitch(Factory factory) {
+        Div group = new Div();
+        group.addClassName("pl-seg-group");
+        group.addClassName("pl-mode-switch");
+        Button simple = new Button("Simple", e -> {
+            if (state.getFactory().isLogisticsMode()) {
+                ConfirmDialogs.confirm("Back to the simple mode?", "Belts, splitters and mergers of this factory are "
+                                + "removed. The machines keep what really arrived on their belts.", "Simple mode",
+                        () -> logistics.accept(state.getSelectedFactoryIndex(), "simple"));
+            }
+        });
+        Button lx = new Button("Logistics", e -> {
+            if (!state.getFactory().isLogisticsMode()) {
+                logistics.accept(state.getSelectedFactoryIndex(), "logistics");
+            }
+        });
+        simple.setTooltipText("Machine groups with connections, amounts as planned");
+        lx.setTooltipText("Experimental: every machine on its own, belts with tiers, splitters and mergers, the flow "
+                + "is simulated like in the game (a too small belt slows everything behind it)");
+        for (Button b : List.of(simple, lx)) {
+            b.addClassName("pl-seg");
+            group.add(b);
+        }
+        simple.getElement().getClassList().set("pl-seg-active", !factory.isLogisticsMode());
+        lx.getElement().getClassList().set("pl-seg-active", factory.isLogisticsMode());
+        return group;
+    }
+
+    // ---------- Logistics mode: belt / pipe ----------
+
+    private void buildBelt(de.waifjyux.satisfactorycalculator.backend.logistics.Belt belt) {
+        Factory factory = state.getFactory();
+        var result = factory.getLogistics().getResult();
+        var flow = result == null ? null : result.belts().get(belt.id());
+        Resource resource = flow == null ? null : flow.resource();
+        Span title = title(resource == null ? (belt.tier().isFluid() ? "Pipe" : "Belt") : resource.getDisplayName());
+        if (resource != null) {
+            title.addComponentAsFirst(Icons.image(resource, 20));
+            title.addClassName("pl-selection-title-icon");
+        }
+        add(title);
+        float amount = flow == null ? 0 : flow.flow();
+        Span carries = new Span(resource == null ? "nothing flows yet" : Format.perMinute(resource, amount));
+        carries.addClassName("pl-belt-flow");
+        add(carries);
+        Span load = new Span();
+        load.addClassName("pl-belt-load");
+        float cap = belt.tier().getPerMinute();
+        if (flow != null && flow.tooSmall()) {
+            load.setText("Too small (" + Format.number(flow.wanted() / cap * 100) + " %)");
+            load.setTitle(Format.number(flow.wanted()) + " / min want through, everything behind it gets less");
+            load.addClassName("pl-warn-text");
+        } else {
+            load.setText(Format.number(amount / cap * 100) + " % used");
+        }
+        add(load);
+        // tier as buttons, the smallest one that is enough is marked
+        Div tiers = new Div();
+        tiers.addClassName("pl-seg-group");
+        tiers.addClassName("pl-tier-group");
+        float wanted = flow == null ? 0 : Math.max(flow.flow(), flow.wanted());
+        de.waifjyux.satisfactorycalculator.backend.resource.Transport enough = resource == null ? null
+                : de.waifjyux.satisfactorycalculator.backend.logistics.LogisticsEditor.smallestTier(resource, wanted);
+        for (var tier : de.waifjyux.satisfactorycalculator.backend.resource.Transport.values()) {
+            if (tier.isFluid() != belt.tier().isFluid()) {
+                continue;
+            }
+            Button b = new Button(tier.getShortName(), e -> {
+                var live = state.getSelectedBelt();
+                if (live != null) {
+                    de.waifjyux.satisfactorycalculator.backend.logistics.LogisticsEditor.setTier(state.getFactory(), live.id(), tier);
+                    state.dataChanged();
+                }
+            });
+            b.addClassName("pl-seg");
+            b.getElement().getClassList().set("pl-seg-active", tier == belt.tier());
+            b.getElement().getClassList().set("pl-seg-enough", tier == enough && tier != belt.tier());
+            b.setTooltipText(tier.getDisplayName() + ": " + Format.number(tier.getPerMinute()) + (tier.isFluid() ? " m³" : "")
+                    + " / min" + (tier == enough ? " (enough for this one)" : ""));
+            tiers.add(b);
+        }
+        add(tiers);
+        // from the input port: how much comes from outside (empty = as much as wanted)
+        if (belt.from().kind() == de.waifjyux.satisfactorycalculator.backend.logistics.End.Kind.PORT && resource != null) {
+            NumberField limit = new NumberField();
+            limit.setPrefixComponent(new Span("From outside"));
+            limit.setSuffixComponent(new Span(Format.unit(resource)));
+            limit.setPlaceholder("as needed");
+            limit.setClearButtonVisible(true);
+            limit.setMin(0);
+            limit.setWidth("250px");
+            limit.setTooltipText("How much comes in from outside (other factories, a train station). Empty = as much as "
+                    + "the belt takes.");
+            if (belt.limit() != null) {
+                limit.setValue(round(belt.limit()));
+            }
+            limit.addValueChangeListener(e -> {
+                if (!e.isFromClient()) {
+                    return;
+                }
+                var live = state.getSelectedBelt();
+                if (live == null) {
+                    return;
+                }
+                Double value = e.getValue();
+                if (value != null && value < 0) {
+                    Notifications.error("The amount can not be negative");
+                    return;
+                }
+                var lx = state.getFactory().getLogistics();
+                lx.getBelts().replaceAll(b -> b.id() == live.id() ? b.withLimit(value == null ? null : value.floatValue()) : b);
+                state.dataChanged();
+            });
+            add(limit);
+        }
+        Div tools = tools();
+        tools.add(deleteButton(() -> {
+            var live = state.getSelectedBelt();
+            if (live != null) {
+                de.waifjyux.satisfactorycalculator.backend.logistics.LogisticsEditor.removeBelt(state.getFactory(), live.id());
+                state.dataChanged();
+            }
+        }));
+        add(tools);
+    }
+
+    // ---------- Logistics mode: splitter / merger / junction ----------
+
+    private void buildPart(de.waifjyux.satisfactorycalculator.backend.logistics.Part part) {
+        Factory factory = state.getFactory();
+        var result = factory.getLogistics().getResult();
+        Resource resource = result == null ? null : result.partResources().get(part.getId());
+        float through = result == null ? 0 : result.partFlows().getOrDefault(part.getId(), 0f);
+        add(title(part.getType().getDisplayName()));
+        Span carries = new Span(resource == null ? "nothing connected yet"
+                : Format.perMinute(resource, through) + " " + resource.getDisplayName());
+        carries.addClassName("pl-belt-flow");
+        Span hint = new Span(CalculatorView.partTip(part.getType()));
+        hint.addClassName("pl-selection-hint");
+        hint.addClassName("pl-part-hint");
+        Div tools = tools();
+        tools.add(deleteButton(() -> {
+            var live = state.getSelectedPart();
+            if (live != null) {
+                de.waifjyux.satisfactorycalculator.backend.logistics.LogisticsEditor.removePart(state.getFactory(), live.getId());
+                state.dataChanged();
+            }
+        }));
+        add(carries, direction(part), hint, tools);
+    }
+
+    // where the part points (flow direction), changeable at any time: the belts keep their sides, only the drawing
+    // turns. Right after placing a part this is the "second click".
+    private Component direction(de.waifjyux.satisfactorycalculator.backend.logistics.Part part) {
+        Div group = new Div();
+        group.addClassName("pl-seg-group");
+        group.addClassName("pl-dir-group");
+        String[] arrows = {"→", "↓", "←", "↑"};
+        String[] names = {"left to right", "top to bottom", "right to left", "bottom to top"};
+        for (int r = 0; r < 4; r++) {
+            int rotation = r;
+            Button b = new Button(arrows[r], e -> {
+                var live = state.getSelectedPart();
+                if (live != null && live.getRotation() != rotation) {
+                    live.setRotation(rotation);
+                    state.dataChanged();
+                }
+            });
+            b.addClassName("pl-seg");
+            b.getElement().getClassList().set("pl-seg-active", part.getRotation() == r);
+            b.setTooltipText("Flow " + names[r] + " (connected belts stay)");
+            group.add(b);
+        }
+        Span label = new Span("Direction");
+        label.addClassName("pl-belt-load");
+        Div box = new Div(label, group);
+        box.addClassName("pl-dir");
+        return box;
+    }
+
     static void deleteFactories(CalculatorState state, List<Integer> indices) {
         List<Factory> factories = state.getSave().getFactories();
         Runnable delete = () -> {
@@ -187,6 +392,11 @@ class SelectionBar extends Div {
     private void buildMachine(FactoryMachine machine) {
         Machines type = machine.getMachine();
         add(title(type.getMachine().getName()));
+        // logistics mode: how fast it really runs, right behind the name
+        running = new Span();
+        running.addClassName("pl-belt-load");
+        add(running);
+        updateRunning();
         if (type.hasRecipes()) {
             add(recipeField(machine));
         }
@@ -212,6 +422,38 @@ class SelectionBar extends Div {
                     state.dataChanged();
                 }));
         add(tools);
+    }
+
+    private Span running;
+
+    // logistics mode: how fast the machines of the group really run (the graph shows items / min, the % is here);
+    // updated in place after every change
+    private void updateRunning() {
+        if (running == null) {
+            return;
+        }
+        FactoryMachine machine = state.getSelectedMachine();
+        Factory factory = state.getFactory();
+        float[] ratios = machine == null || factory == null || !factory.isLogisticsMode() || machine.isOpen()
+                || factory.getLogistics().getResult() == null ? null
+                : factory.getLogistics().getResult().instances().get(machine.getId());
+        running.setVisible(ratios != null && ratios.length > 0);
+        if (ratios == null || ratios.length == 0) {
+            return;
+        }
+        double avg = 0;
+        StringBuilder tip = new StringBuilder();
+        StringBuilder each = new StringBuilder();
+        for (int i = 0; i < ratios.length; i++) {
+            avg += ratios[i];
+            tip.append(i > 0 ? "\n" : "").append("Machine ").append(i + 1).append(": ").append(Format.number(ratios[i] * 100)).append(" %");
+            each.append(i > 0 ? " · " : "").append(Format.number(ratios[i] * 100)).append(" %");
+        }
+        avg /= ratios.length;
+        running.setText("Runs at " + Format.number(avg * 100) + " %"
+                + (ratios.length > 1 && ratios.length <= 4 ? " (" + each + ")" : ""));
+        running.setTitle(tip.toString());
+        running.getElement().getClassList().set("pl-warn-text", avg < 0.999);
     }
 
     // ---------- Several machines ----------
@@ -477,6 +719,9 @@ class SelectionBar extends Div {
         } catch (IllegalArgumentException ex) {
             tip = ex.getMessage();
         }
+        if (state.getFactory().isLogisticsMode()) {
+            tip += "\nLogistics mode: when the number of machines changes, the belts of this factory are laid again.";
+        }
         balanceAuto.setTooltipText(tip);
         balanceAuto.getElement().setAttribute("data-pl-highlight", highlight);
         for (com.vaadin.flow.dom.Element item : balanceItems) {
@@ -492,9 +737,27 @@ class SelectionBar extends Div {
                     state.lastClickedNeighbour(machine.getId()));
             quantity.setValue(after);
             clock.setValue(clockPercent(machine));
+            boolean logisticsMode = state.getFactory().isLogisticsMode();
+            int max = de.waifjyux.satisfactorycalculator.backend.ui.SaveLimits.MAX_LOGISTICS_QUANTITY;
+            if (logisticsMode && after > max) {
+                machine.setQuantity(before);
+                machine.setClockSpeed(clockBefore);
+                quantity.setValue(before);
+                clock.setValue(clockPercent(machine));
+                state.dataChanged();
+                Notifications.error("That would be " + after + " machines, the logistics mode shows at most " + max
+                        + " in one box");
+                return;
+            }
             String text = before == after ? after + " machine" + (after == 1 ? "" : "s") : before + " → " + after + " machines";
             if (fitClock && Math.abs(clockBefore - machine.getClockSpeed()) > 0.00001f) {
                 text += " at " + clock.getValue() + " %";
+            }
+            if (logisticsMode && before != after) {
+                // the new machines need belts: the belts of the factory are laid again from the balanced amounts
+                Notifications.success(text + ", belts laid again");
+                logistics.accept(state.getSelectedFactoryIndex(), "balanced");
+                return;
             }
             Notifications.success(text);
             state.dataChanged();
@@ -522,6 +785,11 @@ class SelectionBar extends Div {
                 return;
             }
             live(machine).setQuantity(value);
+            if (state.getFactory().isLogisticsMode()) {
+                // the group gets wider / narrower: machines next to it and other factories make room
+                logistics.accept(state.getSelectedFactoryIndex(), "resized:" + machine.getId());
+                return;
+            }
             state.dataChanged();
         });
         return quantity;

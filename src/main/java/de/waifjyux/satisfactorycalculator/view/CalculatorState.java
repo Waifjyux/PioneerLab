@@ -49,6 +49,8 @@ class CalculatorState {
     private final Set<Integer> selectedMachineIds = new LinkedHashSet<>();
     private Connection selectedConnection;
     private FactoryLink selectedLink;          // link between two factories (no factory index)
+    private Integer selectedBeltId;            // logistics mode: belt / pipe of the factory of the selection
+    private Integer selectedPartId;            // logistics mode: splitter / merger / junction
     private final List<Consumer<Change>> listeners = new ArrayList<>();
     private final Deque<String> undo = new ArrayDeque<>();
     private final Deque<String> redo = new ArrayDeque<>();
@@ -155,7 +157,7 @@ class CalculatorState {
 
     boolean isFactorySelected() {
         return selectedFactoryIndex != null && selectedMachineId == null && selectedMachineIds.isEmpty()
-                && selectedConnection == null && selectedLink == null;
+                && selectedConnection == null && selectedLink == null && selectedBeltId == null && selectedPartId == null;
     }
 
     // two or more machines selected (they are all in the factory of the selection)
@@ -344,6 +346,32 @@ class CalculatorState {
         fire(Change.SELECTION);
     }
 
+    void selectBelt(int factory, int beltId) {
+        clear();
+        selectedFactoryIndex = factory;
+        selectedBeltId = beltId;
+        fire(Change.SELECTION);
+    }
+
+    void selectPart(int factory, int partId) {
+        clear();
+        selectedFactoryIndex = factory;
+        selectedPartId = partId;
+        fire(Change.SELECTION);
+    }
+
+    de.waifjyux.satisfactorycalculator.backend.logistics.Belt getSelectedBelt() {
+        Factory factory = getFactory();
+        return selectedBeltId == null || factory == null || !factory.isLogisticsMode() ? null
+                : factory.getLogistics().findBelt(selectedBeltId);
+    }
+
+    de.waifjyux.satisfactorycalculator.backend.logistics.Part getSelectedPart() {
+        Factory factory = getFactory();
+        return selectedPartId == null || factory == null || !factory.isLogisticsMode() ? null
+                : factory.getLogistics().findPart(selectedPartId);
+    }
+
     void selectLink(FactoryLink link) {
         clear();
         selectedLink = link;
@@ -367,6 +395,21 @@ class CalculatorState {
     }
 
     void dataChanged() {
+        // too big already before the simulation (it would take long): back to the state before the change
+        String before = SaveLimits.problem(save);
+        if (before != null) {
+            Notifications.error(before);
+            restore(current);
+            return;
+        }
+        // logistics mode: belts that no longer fit go away, the flow is simulated again (the connections follow it)
+        try {
+            save.getFactories().forEach(f -> f.refresh(save.getSettings()));
+        } catch (RuntimeException ex) {
+            Notifications.error("That did not work: " + ex.getMessage());
+            restore(current);
+            return;
+        }
         // too big: back to the state before the change
         String tooBig = SaveLimits.problem(save);
         if (tooBig != null) {
@@ -401,6 +444,9 @@ class CalculatorState {
         }
         Factory factory = getFactory();
         if (selectedMachineId != null && factory.getMachines().stream().noneMatch(m -> m.getId() == selectedMachineId)) {
+            return false;
+        }
+        if ((selectedBeltId != null && getSelectedBelt() == null) || (selectedPartId != null && getSelectedPart() == null)) {
             return false;
         }
         return selectedConnection == null || factory.getConnections().contains(selectedConnection);
@@ -467,10 +513,20 @@ class CalculatorState {
             Set<Integer> machines = new LinkedHashSet<>(selectedMachineIds);
             Connection connection = selectedConnection;
             FactoryLink link = selectedLink;
+            Integer belt = selectedBeltId;
+            Integer part = selectedPartId;
             String selectionBefore = selectionSnapshot();
             String worldBefore = worldSnapshot();
             loadPlan();
             reselect(factory, machine, machines, connection, link);
+            if ((belt != null || part != null) && factory != null && factory < save.getFactories().size()) {
+                selectedFactoryIndex = factory;
+                selectedBeltId = belt;
+                selectedPartId = part;
+                if (!stillExists()) {
+                    clear();
+                }
+            }
             marks.forEach(m -> remoteMarks.add(new RemoteMark(m, planVersion, now)));
             if (!worldBefore.equals(worldSnapshot())) {
                 fire(Change.SAVE);
@@ -527,7 +583,8 @@ class CalculatorState {
                 selectedConnection.toMachineId()).filter(id -> id != Factory.PORT).toList()
                 : List.of();
         StringBuilder text = new StringBuilder(selectedFactoryIndex + "|" + factory.getName() + "|"
-                + SNAPSHOT.writeValueAsString(selectedConnection) + "|");
+                + SNAPSHOT.writeValueAsString(selectedConnection) + "|" + factory.isLogisticsMode() + "|"
+                + SNAPSHOT.writeValueAsString(getSelectedBelt()) + "|" + SNAPSHOT.writeValueAsString(getSelectedPart()) + "|");
         for (int id : ids) {
             text.append(SNAPSHOT.writeValueAsString(factory.getMachine(id)));
             factory.getConnections().stream().filter(c -> c.fromMachineId() == id || c.toMachineId() == id)
@@ -628,6 +685,8 @@ class CalculatorState {
         selectedMachineIds.clear();
         selectedConnection = null;
         selectedLink = null;
+        selectedBeltId = null;
+        selectedPartId = null;
     }
 
     // the listener lives as long as its component is attached (the state outlives the views of a reloaded page)

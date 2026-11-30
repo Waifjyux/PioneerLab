@@ -29,6 +29,14 @@ import de.waifjyux.satisfactorycalculator.backend.ui.FactoryLink;
 import de.waifjyux.satisfactorycalculator.backend.ui.FactoryMachine;
 import de.waifjyux.satisfactorycalculator.backend.ui.FactorySave;
 import de.waifjyux.satisfactorycalculator.backend.ui.GameSettings;
+import de.waifjyux.satisfactorycalculator.backend.logistics.Belt;
+import de.waifjyux.satisfactorycalculator.backend.logistics.End;
+import de.waifjyux.satisfactorycalculator.backend.logistics.LogisticsBuilder;
+import de.waifjyux.satisfactorycalculator.backend.logistics.LogisticsEditor;
+import de.waifjyux.satisfactorycalculator.backend.logistics.LogisticsGrid;
+import de.waifjyux.satisfactorycalculator.backend.logistics.LogisticsSimulation;
+import de.waifjyux.satisfactorycalculator.backend.logistics.Part;
+import de.waifjyux.satisfactorycalculator.backend.logistics.PartType;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -56,9 +64,16 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
     static final int FOOTER = 60;
     static final int MIN_FACTORY_WIDTH = CELL_WIDTH + 2 * PADDING;
     static final int MIN_FACTORY_HEIGHT = CELL_HEIGHT + HEADER + FOOTER;
+    // logistics mode: free cells are split into 4 x 3 sub cells for splitters / mergers / junctions
+    static final int SUB_WIDTH = LogisticsGrid.SUB_WIDTH;
+    static final int SUB_HEIGHT = LogisticsGrid.SUB_HEIGHT;
+    static final String PART_TYPE = "PART:";
 
-    private static final List<FactoryGraph.PaletteEntry> PALETTE = Arrays.stream(Machines.values())
-            .map(m -> new FactoryGraph.PaletteEntry(m.name(), m.getMachine().getName(), Format.category(m)))
+    private static final List<FactoryGraph.PaletteEntry> PALETTE = java.util.stream.Stream.concat(
+            Arrays.stream(Machines.values())
+                    .map(m -> new FactoryGraph.PaletteEntry(m.name(), m.getMachine().getName(), Format.category(m))),
+            Arrays.stream(PartType.values())
+                    .map(t -> new FactoryGraph.PaletteEntry(PART_TYPE + t.name(), t.getDisplayName(), "Logistics mode")))
             .toList();
 
     private static final List<String> FLUIDS = Arrays.stream(Resource.values())
@@ -163,13 +178,14 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
 
         graph.setSizeFull();
         // top bar, below it the grid with the drawers and the selection bar on top
-        Div stage = new Div(graph, new WorldPanel(state), new TablePanel(state), new SelectionBar(state, this::openAutoSetup, this::duplicateSelection));
+        Div stage = new Div(graph, new WorldPanel(state), new TablePanel(state), new SelectionBar(state, this::openAutoSetup, this::duplicateSelection, this::logisticsAction));
         stage.addClassName("pl-stage");
         add(new TopBar(state, sessions), stage);
         getElement().getClassList().set("pl-plan-mode", state.isPlanTogether());
 
         graph.onMove(this::moved);
         graph.onConnect(this::connect);
+        graph.onBelt(this::belt);
         graph.onSelect(this::select);
         graph.onDelete(this::delete);
         graph.onSelectMany(this::selectMany);
@@ -205,6 +221,10 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
     }
 
     private void drop(FactoryGraph.DropEvent event) {
+        if (event.type().startsWith(PART_TYPE)) {
+            dropPart(event);
+            return;
+        }
         Machines type;
         try {
             type = Machines.valueOf(event.type());
@@ -220,7 +240,12 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
         Factory factory = state.getSave().getFactories().get(event.factory());
         FactoryMachine machine = factory.addMachine(type);
         // the grid cell below the mouse, must be free and the factory must not grow into another one
-        machine.setPosition(Math.floor(event.x() / CELL_WIDTH) * CELL_WIDTH, Math.floor(event.y() / CELL_HEIGHT) * CELL_HEIGHT);
+        if (factory.isLogisticsMode()) {
+            // logistics mode: on the sub grid, the box starts at the sub cell under the mouse
+            machine.setPosition(Math.floor(event.x() / SUB_WIDTH) * SUB_WIDTH, Math.floor(event.y() / SUB_HEIGHT) * SUB_HEIGHT);
+        } else {
+            machine.setPosition(Math.floor(event.x() / CELL_WIDTH) * CELL_WIDTH, Math.floor(event.y() / CELL_HEIGHT) * CELL_HEIGHT);
+        }
         String problem = layoutProblem();
         if (problem != null) {
             factory.removeMachine(machine.getId());
@@ -242,14 +267,53 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
         state.selectMachine(event.factory(), machine.getId());
     }
 
+    // splitter / merger / junction from the palette: only in the logistics mode, on a free sub cell
+    private void dropPart(FactoryGraph.DropEvent event) {
+        PartType type;
+        try {
+            type = PartType.valueOf(event.type().substring(PART_TYPE.length()));
+        } catch (IllegalArgumentException ex) {
+            return;
+        }
+        if (event.factory() < 0 || event.factory() >= state.getSave().getFactories().size()) {
+            Notifications.error("Drop it into a factory box");
+            return;
+        }
+        Factory factory = state.getSave().getFactories().get(event.factory());
+        if (!factory.isLogisticsMode()) {
+            Notifications.info("Splitters and mergers are part of the logistics mode: select the factory and switch "
+                    + "it to Logistics first");
+            return;
+        }
+        Part part = LogisticsEditor.addPart(factory, type, Math.floor(event.x() / SUB_WIDTH) * SUB_WIDTH,
+                Math.floor(event.y() / SUB_HEIGHT) * SUB_HEIGHT);
+        String problem = layoutProblem();
+        if (problem != null) {
+            LogisticsEditor.removePart(factory, part.getId());
+            Notifications.error(problem);
+            return;
+        }
+        state.dataChanged();
+        state.selectPart(event.factory(), part.getId());
+    }
+
     private void moved(FactoryGraph.MoveEvent event) {
         // remember where everything was, a move onto another machine / into another factory is undone
         Map<Object, double[]> before = new java.util.HashMap<>();
         for (Factory factory : state.getSave().getFactories()) {
             before.put(factory, new double[]{factory.getX(), factory.getY()});
             factory.getMachines().forEach(m -> before.put(m, new double[]{m.getX(), m.getY()}));
+            if (factory.isLogisticsMode()) {
+                factory.getLogistics().getParts().forEach(p -> before.put(p, new double[]{p.getX(), p.getY()}));
+            }
         }
         for (FactoryGraph.Position position : event.nodes()) {
+            PartRef part = PartRef.find(state, position.id());
+            if (part != null) {
+                part.part().setX(Math.round(position.x() / SUB_WIDTH) * (double) SUB_WIDTH);
+                part.part().setY(Math.round(position.y() / SUB_HEIGHT) * (double) SUB_HEIGHT);
+                continue;
+            }
             NodeId id = NodeId.parse(position.id());
             if (id == null || id.factory() >= state.getSave().getFactories().size()) {
                 continue;
@@ -275,6 +339,15 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
                         m.setPosition(p[0], p[1]);
                     }
                 });
+                if (factory.isLogisticsMode()) {
+                    factory.getLogistics().getParts().forEach(part -> {
+                        double[] p = before.get(part);
+                        if (p != null) {
+                            part.setX(p[0]);
+                            part.setY(p[1]);
+                        }
+                    });
+                }
             }
             Notifications.error(problem);
         }
@@ -389,12 +462,19 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
             m.setPosition(x, y);
         }
 
-        // the factory grew: if it runs into another one, it moves to the right until there is room
-        int moves = 0;
-        while (!layoutValid() && moves < 200) {
-            factory.getMachines().forEach(m -> m.setPosition(m.getX() + CELL_WIDTH, m.getY()));
-            moves++;
+        // logistics mode: every machine on its own, belts as manifolds (a plan with too many machines stays simple)
+        if (factory.isLogisticsMode()) {
+            int max = de.waifjyux.satisfactorycalculator.backend.ui.SaveLimits.MAX_LOGISTICS_QUANTITY;
+            if (factory.getMachines().stream().anyMatch(m -> m.getQuantity() > max)) {
+                LogisticsBuilder.toSimple(factory);
+                Notifications.info("This plan has more than " + max + " machines in one box, the factory stays in the "
+                        + "simple mode");
+            } else {
+                LogisticsBuilder.toLogistics(factory, state.getSettings(), true);
+            }
         }
+        // the factory grew: if it runs into another one, it moves to the right until there is room
+        int moves = makeRoom(factory);
         // everything new, also the pressurizers
         int buildings = factory.getMachines().stream().filter(m -> !placedBefore.contains(m))
                 .mapToInt(FactoryMachine::getQuantity).sum();
@@ -411,6 +491,261 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
         List<Resource> ports = consumer.inputs().keySet().stream().sorted().toList();
         int index = ports.indexOf(input);
         return index < 0 ? 0 : (index + 0.5) / ports.size() - 0.5;
+    }
+
+    // moves the factory to the right until it does not overlap another one, returns how many cells it moved
+    private int makeRoom(Factory factory) {
+        int moves = 0;
+        while (!layoutValid() && moves < 200) {
+            shift(factory, CELL_WIDTH);
+            moves++;
+        }
+        return moves;
+    }
+
+    // a group got wider (logistics mode): the machines right of it in the same row (and the parts in their columns of
+    // the rows next to it) move right until nothing overlaps
+    private static void makeRoomInRow(Factory factory, FactoryMachine grown) {
+        // what lies right of the group in its rows (machines and parts whose box reaches into its height) moves right
+        // as far as the group now covers it, on the grid of the mode
+        double right = grown.getX() + width(factory, grown);
+        double top = grown.getY();
+        double bottom = top + height(factory, grown);
+        double step = factory.isLogisticsMode() ? SUB_WIDTH : CELL_WIDTH;
+        java.util.function.BiPredicate<Double, Double> inBand = (y, h) -> y < bottom - 1 && y + h > top + 1;
+        double overlap = 0;
+        for (FactoryMachine m : factory.getMachines()) {
+            if (m != grown && inBand.test(m.getY(), height(factory, m)) && m.getX() > grown.getX() - 1 && m.getX() < right - 1) {
+                overlap = Math.max(overlap, right - m.getX());
+            }
+        }
+        if (factory.isLogisticsMode()) {
+            for (Part p : factory.getLogistics().getParts()) {
+                if (inBand.test(p.getY(), (double) SUB_HEIGHT) && p.getX() > grown.getX() - 1 && p.getX() < right - 1) {
+                    overlap = Math.max(overlap, right - p.getX());
+                }
+            }
+        }
+        if (overlap <= 0) {
+            return;
+        }
+        double dx = Math.ceil(overlap / step - 0.001) * step;
+        double from = grown.getX() + 1;
+        for (FactoryMachine m : factory.getMachines()) {
+            if (m != grown && inBand.test(m.getY(), height(factory, m)) && m.getX() > from) {
+                m.setPosition(m.getX() + dx, m.getY());
+            }
+        }
+        if (factory.isLogisticsMode()) {
+            for (Part p : factory.getLogistics().getParts()) {
+                if (inBand.test(p.getY(), (double) SUB_HEIGHT) && p.getX() > from) {
+                    p.setX(p.getX() + dx);
+                }
+            }
+        }
+    }
+
+    // factories that overlap: the one further right moves right a cell at a time, until every box is free (a box
+    // that grew pushes its neighbours away instead of jumping over them)
+    private void pushOthers(int grown) {
+        List<Factory> factories = state.getSave().getFactories();
+        for (int guard = 0; guard < 2000; guard++) {
+            boolean moved = false;
+            for (int i = 0; i < factories.size() && !moved; i++) {
+                for (int j = i + 1; j < factories.size() && !moved; j++) {
+                    Rect a = bounds(factories.get(i));
+                    Rect b = bounds(factories.get(j));
+                    if (a.overlaps(b)) {
+                        int move = b.x() > a.x() || (b.x() == a.x() && i == grown) ? j : i;
+                        shift(factories.get(move), CELL_WIDTH);
+                        moved = true;
+                    }
+                }
+            }
+            if (!moved) {
+                return;
+            }
+        }
+    }
+
+    private static void shift(Factory factory, double dx) {
+        factory.setPosition(factory.getX() + dx, factory.getY());  // an empty box is placed by its stored position
+        factory.getMachines().forEach(m -> m.setPosition(m.getX() + dx, m.getY()));
+        if (factory.isLogisticsMode()) {
+            factory.getLogistics().getParts().forEach(p -> p.setX(p.getX() + dx));
+        }
+    }
+
+    // ---------- Logistics mode ----------
+
+    // factory bar: "logistics" / "simple" switches the mode, "rebuild" lays all belts of the factory again
+    void logisticsAction(int index, String action) {
+        if (index >= state.getSave().getFactories().size()) {
+            return;
+        }
+        Factory factory = state.getSave().getFactories().get(index);
+        GameSettings settings = state.getSettings();
+        if (action.startsWith("resized:")) {
+            int id = Integer.parseInt(action.substring("resized:".length()));
+            if (factory.getMachines().stream().anyMatch(m -> m.getId() == id)) {
+                makeRoomInRow(factory, factory.getMachine(id));
+            }
+            pushOthers(index);
+            state.dataChanged();
+            return;
+        }
+        switch (action) {
+            case "logistics" -> {
+                int max = de.waifjyux.satisfactorycalculator.backend.ui.SaveLimits.MAX_LOGISTICS_QUANTITY;
+                if (factory.getMachines().stream().anyMatch(m -> m.getQuantity() > max)) {
+                    Notifications.error("The logistics mode shows every machine on its own: at most " + max
+                            + " machines in one box");
+                    return;
+                }
+                LogisticsBuilder.toLogistics(factory, settings, true);
+                factory.refresh(settings);
+                int moves = makeRoom(factory);
+                long parts = factory.getLogistics().getParts().size();
+                Notifications.success("Logistics mode: " + factory.getLogistics().getBelts().size() + " belts / pipes"
+                        + (parts > 0 ? ", " + parts + " splitters / mergers" : "")
+                        + (moves > 0 ? " (factory moved to make room)" : ""));
+            }
+            case "simple" -> {
+                factory.refresh(settings);
+                LogisticsBuilder.toSimple(factory);
+                Notifications.success("Simple mode: the belts carry what really arrived in the logistics mode");
+            }
+            case "balanced" -> {
+                // after Auto balance: the connections hold the balanced amounts (not simulated again before), the
+                // belts are laid from them so the new machines are connected too
+                FactoryMachine selected = state.getSelectedMachine();
+                LogisticsBuilder.rebuild(factory, settings);
+                factory.refresh(settings);
+                pushOthers(index);
+                state.dataChanged();
+                if (selected != null) {
+                    state.selectMachine(index, selected.getId());
+                }
+                return;
+            }
+            case "rebuild" -> {
+                factory.refresh(settings);
+                LogisticsBuilder.rebuild(factory, settings);
+                factory.refresh(settings);
+                int moves = makeRoom(factory);
+                Notifications.success("Belts laid again" + (moves > 0 ? " (factory moved to make room)" : ""));
+            }
+            default -> {
+                return;
+            }
+        }
+        state.dataChanged();
+        state.selectFactory(index);
+    }
+
+    // a belt dragged between two connectors (logistics mode)
+    private void belt(FactoryGraph.BeltEvent event) {
+        Integer fromFactory = factoryOf(event.from());
+        Integer toFactory = factoryOf(event.to());
+        if (fromFactory == null || !fromFactory.equals(toFactory)) {
+            Notifications.error("Belts stay inside their factory, factories connect with the ports on their box");
+            updateGraph();
+            return;
+        }
+        Factory factory = state.getSave().getFactories().get(fromFactory);
+        try {
+            End from = end(factory, event.from(), event.fromHandle());
+            End to = end(factory, event.to(), event.toHandle());
+            if (from == null || to == null) {
+                throw new IllegalArgumentException("These two do not fit together");
+            }
+            // a free port chip ("+ from outside"): the resource comes from the other end
+            if (from.kind() == End.Kind.PORT && End.ANY.equals(from.handle())) {
+                from = End.port(resourceAt(factory, to));
+            }
+            if (to.kind() == End.Kind.PORT && End.ANY.equals(to.handle())) {
+                to = End.port(resourceAt(factory, from));
+            }
+            // the free connector of a machine without recipe: the same
+            if (openAny(factory, from)) {
+                from = End.machine(from.id(), from.instance(), resourceAt(factory, to));
+            }
+            if (openAny(factory, to)) {
+                to = End.machine(to.id(), to.instance(), resourceAt(factory, from));
+            }
+            FactoryMachine source = from.kind() == End.Kind.MACHINE ? factory.getMachine(from.id()) : null;
+            FactoryMachine target = to.kind() == End.Kind.MACHINE ? factory.getMachine(to.id()) : null;
+            boolean sourceOpen = source != null && source.isOpen();
+            boolean targetOpen = target != null && target.isOpen();
+            Belt belt = LogisticsEditor.connect(factory, from, to, state.getSettings());
+            if (source != null) {
+                autoChosenNotice(sourceOpen, source);
+            }
+            if (target != null) {
+                autoChosenNotice(targetOpen, target);
+            }
+            state.dataChanged();
+            // a machine that still has no recipe is selected, so the recipes that fit can be picked right away
+            if (target != null && LogisticsGrid.open(target)) {
+                state.selectMachine(fromFactory, target.getId());
+            } else if (source != null && LogisticsGrid.open(source)) {
+                state.selectMachine(fromFactory, source.getId());
+            } else {
+                state.selectBelt(fromFactory, belt.id());
+            }
+        } catch (IllegalArgumentException ex) {
+            Notifications.error(ex.getMessage());
+            updateGraph();
+        }
+    }
+
+    private static Integer factoryOf(String nodeId) {
+        try {
+            String[] parts = nodeId.split(":");
+            return Integer.parseInt(parts[1]);
+        } catch (RuntimeException ex) {
+            return null;
+        }
+    }
+
+    // node id + handle id -> end of a belt: "lout:RES:2" / "lin:RES:2" (machine), "pout:R" / "pin:L" (part),
+    // "ffeed:RES" / "fcollect:RES" (factory port, RES may be ANY)
+    private static End end(Factory factory, String nodeId, String handle) {
+        String[] node = nodeId.split(":");
+        String[] h = handle == null ? new String[0] : handle.split(":");
+        try {
+            if (node[0].equals("m") && h.length == 3 && (h[0].equals("lout") || h[0].equals("lin"))) {
+                return End.machine(Integer.parseInt(node[2]), Integer.parseInt(h[2]), h[1]);
+            }
+            if (node[0].equals("p") && h.length == 2 && (h[0].equals("pout") || h[0].equals("pin"))) {
+                return End.part(Integer.parseInt(node[2]), h[1]);
+            }
+            if (node[0].equals("f") && h.length == 2 && (h[0].equals("ffeed") || h[0].equals("fcollect"))) {
+                return End.port(h[1]);
+            }
+        } catch (NumberFormatException ex) {
+            return null;
+        }
+        return null;
+    }
+
+    private static boolean openAny(Factory factory, End end) {
+        return end.kind() == End.Kind.MACHINE && End.ANY.equals(end.handle())
+                && factory.getMachines().stream().anyMatch(m -> m.getId() == end.id() && LogisticsGrid.open(m));
+    }
+
+    // what the other end of a belt to a free port chip carries
+    private static String resourceAt(Factory factory, End end) {
+        if (end.kind() == End.Kind.MACHINE && !End.ANY.equals(end.handle())) {
+            return end.handle();
+        }
+        if (end.kind() == End.Kind.PART && factory.getLogistics().getResult() != null) {
+            Resource r = factory.getLogistics().getResult().partResources().get(end.id());
+            if (r != null) {
+                return r.name();
+            }
+        }
+        throw new IllegalArgumentException("Connect the other side first, so it is clear what goes in / out here");
     }
 
     private static boolean occupied(Factory factory, FactoryMachine except, double x, double y) {
@@ -431,20 +766,50 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
         if (factory.getMachines().isEmpty()) {
             return new Rect(factory.getX(), factory.getY(), MIN_FACTORY_WIDTH, MIN_FACTORY_HEIGHT);
         }
-        double minX = factory.getMachines().stream().mapToDouble(FactoryMachine::getX).min().orElse(0) - PADDING;
-        double minY = factory.getMachines().stream().mapToDouble(FactoryMachine::getY).min().orElse(0) - HEADER;
-        double maxX = factory.getMachines().stream().mapToDouble(m -> m.getX() + CELL_WIDTH).max().orElse(0) + PADDING;
-        double maxY = factory.getMachines().stream().mapToDouble(m -> m.getY() + CELL_HEIGHT).max().orElse(0) + FOOTER;
+        double minX = factory.getMachines().stream().mapToDouble(FactoryMachine::getX).min().orElse(0);
+        double minY = factory.getMachines().stream().mapToDouble(FactoryMachine::getY).min().orElse(0);
+        double maxX = factory.getMachines().stream().mapToDouble(m -> m.getX() + width(factory, m)).max().orElse(0);
+        double maxY = factory.getMachines().stream().mapToDouble(m -> m.getY() + height(factory, m)).max().orElse(0);
+        if (factory.isLogisticsMode()) {
+            for (Part p : factory.getLogistics().getParts()) {
+                minX = Math.min(minX, p.getX());
+                minY = Math.min(minY, p.getY());
+                maxX = Math.max(maxX, p.getX() + SUB_WIDTH);
+                maxY = Math.max(maxY, p.getY() + SUB_HEIGHT);
+            }
+        }
+        minX -= PADDING;
+        minY -= HEADER;
+        maxX += PADDING;
+        maxY += FOOTER;
         return new Rect(minX, minY, Math.max(MIN_FACTORY_WIDTH, maxX - minX), Math.max(MIN_FACTORY_HEIGHT, maxY - minY));
     }
 
-    // null if no two machines share a grid cell and no two factory boxes overlap, otherwise a message for the user
+    // null if no two machines share a grid cell and no two factory boxes overlap, otherwise a message for the user.
+    // Simple mode: one machine group per cell. Logistics mode: machines, splitters and mergers on the sub cells.
     private String layoutProblem() {
         List<Factory> factories = state.getSave().getFactories();
         java.util.Set<String> cells = new java.util.HashSet<>();
-        for (Factory factory : factories) {
+        for (int f = 0; f < factories.size(); f++) {
+            Factory factory = factories.get(f);
+            if (factory.isLogisticsMode()) {
+                java.util.Set<String> sub = new java.util.HashSet<>();
+                for (FactoryMachine m : factory.getMachines()) {
+                    for (String c : LogisticsGrid.subCells(m)) {
+                        if (!sub.add(c)) {
+                            return "There is already a machine at this place";
+                        }
+                    }
+                }
+                for (Part p : factory.getLogistics().getParts()) {
+                    if (!sub.add(LogisticsGrid.subCell(p.getX(), p.getY()))) {
+                        return "There is already something at this place";
+                    }
+                }
+                continue;
+            }
             for (FactoryMachine m : factory.getMachines()) {
-                if (!cells.add(Math.round(m.getX()) + ":" + Math.round(m.getY()))) {
+                if (!cells.add(Math.round(m.getX() / CELL_WIDTH) + ":" + Math.round(m.getY() / CELL_HEIGHT))) {
                     return "There is already a machine at this place";
                 }
             }
@@ -457,6 +822,15 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
             }
         }
         return null;
+    }
+
+    // size of a machine group on the canvas: one cell, in the logistics mode as wide as its machines (sub grid)
+    static double width(Factory factory, FactoryMachine machine) {
+        return factory.isLogisticsMode() ? LogisticsGrid.width(machine) : CELL_WIDTH;
+    }
+
+    static double height(Factory factory, FactoryMachine machine) {
+        return factory.isLogisticsMode() ? LogisticsGrid.height() : CELL_HEIGHT;
     }
 
     private boolean layoutValid() {
@@ -529,6 +903,16 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
             state.selectConnection(edge.factory(), edge.connection());
             return;
         }
+        BeltRef belt = BeltRef.find(state, id);
+        if (belt != null) {
+            state.selectBelt(belt.factory(), belt.belt().id());
+            return;
+        }
+        PartRef part = PartRef.find(state, id);
+        if (part != null) {
+            state.selectPart(part.factory(), part.part().getId());
+            return;
+        }
         FactoryLink link = findLink(id);
         if (link != null) {
             state.selectLink(link);
@@ -571,9 +955,9 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
         }
         int factoryIndex = state.getSelectedFactoryIndex();
         Factory factory = state.getFactory();
-        double width = selected.stream().mapToDouble(m -> m.getX() + CELL_WIDTH).max().orElse(0)
+        double width = selected.stream().mapToDouble(m -> m.getX() + width(factory, m)).max().orElse(0)
                 - selected.stream().mapToDouble(FactoryMachine::getX).min().orElse(0);
-        double height = selected.stream().mapToDouble(m -> m.getY() + CELL_HEIGHT).max().orElse(0)
+        double height = selected.stream().mapToDouble(m -> m.getY() + height(factory, m)).max().orElse(0)
                 - selected.stream().mapToDouble(FactoryMachine::getY).min().orElse(0);
         List<double[]> offsets = new ArrayList<>();
         for (int k = 0; k < 30; k++) {
@@ -607,7 +991,13 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
             EdgeRef edge = EdgeRef.find(state, id);
             NodeId node = NodeId.parse(id);
             FactoryLink link = findLink(id);
-            if (edge != null) {
+            BeltRef belt = BeltRef.find(state, id);
+            PartRef part = PartRef.find(state, id);
+            if (belt != null) {
+                LogisticsEditor.removeBelt(state.getSave().getFactories().get(belt.factory()), belt.belt().id());
+            } else if (part != null) {
+                LogisticsEditor.removePart(state.getSave().getFactories().get(part.factory()), part.part().getId());
+            } else if (edge != null) {
                 state.getSave().getFactories().get(edge.factory()).disconnect(edge.connection());
             } else if (link != null) {
                 state.getSave().unlink(link);
@@ -667,6 +1057,56 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
         return state.getSave().getLinks().stream().filter(l -> linkId(l).equals(id)).findFirst().orElse(null);
     }
 
+    // "B|0|12" = belt 12 of factory 0 (logistics mode)
+    static String beltId(int factory, Belt belt) {
+        return "B|" + factory + "|" + belt.id();
+    }
+
+    // "p:0:5" = splitter / merger 5 of factory 0
+    static String partId(int factory, Part part) {
+        return "p:" + factory + ":" + part.getId();
+    }
+
+    record BeltRef(int factory, Belt belt) {
+        static BeltRef find(CalculatorState state, String id) {
+            String[] p = id.split("\\|");
+            if (p.length != 3 || !p[0].equals("B")) {
+                return null;
+            }
+            try {
+                int f = Integer.parseInt(p[1]);
+                List<Factory> factories = state.getSave().getFactories();
+                if (f < 0 || f >= factories.size() || !factories.get(f).isLogisticsMode()) {
+                    return null;
+                }
+                Belt belt = factories.get(f).getLogistics().findBelt(Integer.parseInt(p[2]));
+                return belt == null ? null : new BeltRef(f, belt);
+            } catch (NumberFormatException ex) {
+                return null;
+            }
+        }
+    }
+
+    record PartRef(int factory, Part part) {
+        static PartRef find(CalculatorState state, String id) {
+            String[] p = id.split(":");
+            if (p.length != 3 || !p[0].equals("p")) {
+                return null;
+            }
+            try {
+                int f = Integer.parseInt(p[1]);
+                List<Factory> factories = state.getSave().getFactories();
+                if (f < 0 || f >= factories.size() || !factories.get(f).isLogisticsMode()) {
+                    return null;
+                }
+                Part part = factories.get(f).getLogistics().findPart(Integer.parseInt(p[2]));
+                return part == null ? null : new PartRef(f, part);
+            } catch (NumberFormatException ex) {
+                return null;
+            }
+        }
+    }
+
     record EdgeRef(int factory, Connection connection) {
         static EdgeRef find(CalculatorState state, String id) {
             List<Factory> factories = state.getSave().getFactories();
@@ -689,15 +1129,29 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
         List<FactoryGraph.MachineNode> nodes = new ArrayList<>();
         List<FactoryGraph.Edge> edges = new ArrayList<>();
 
+        List<FactoryGraph.PartNode> parts = new ArrayList<>();
         List<Factory> factories = state.getSave().getFactories();
         for (int i = 0; i < factories.size(); i++) {
             Factory factory = factories.get(i);
+            if (factory.isLogisticsMode() && factory.getLogistics().getResult() == null) {
+                factory.refresh(settings);  // loaded / restored: the flow is simulated once
+            }
             boxes.add(box(i, factory, settings));
             for (FactoryMachine machine : factory.getMachines()) {
                 nodes.add(node(i, factory, machine, settings));
             }
-            for (Connection c : factory.getConnections()) {
-                edges.add(edge(i, factory, c, settings));
+            if (factory.isLogisticsMode()) {
+                LogisticsSimulation.Result result = factory.getLogistics().getResult();
+                for (Part part : factory.getLogistics().getParts()) {
+                    parts.add(partNode(i, part, result));
+                }
+                for (Belt belt : factory.getLogistics().getBelts()) {
+                    edges.add(beltEdge(i, belt, result));
+                }
+            } else {
+                for (Connection c : factory.getConnections()) {
+                    edges.add(edge(i, factory, c, settings));
+                }
             }
         }
 
@@ -714,7 +1168,7 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
         }
 
         graph.setModel(new FactoryGraph.Model(boxes, nodes, edges, PALETTE, Icons.machineImages(), FLUIDS, marks,
-                ++modelVersion));
+                ++modelVersion, parts));
     }
 
     // The box is wrapped around the machines (+ room for name and summary), an empty factory keeps its last place
@@ -725,13 +1179,31 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
         double height = bounds.height();
         float power = factory.getPowerBalance(settings);
         // ports of the box: what it needs from other factories (top) and what it has left for them (bottom)
-        List<FactoryGraph.Port> imports = sorted(factory.getPortInputs()).stream()
+        Map<Resource, Float> in = new java.util.EnumMap<>(factory.getPortInputs());
+        Map<Resource, Float> out = new java.util.EnumMap<>(factory.getPortOutputs());
+        if (factory.isLogisticsMode()) {
+            // every port belt has its chip, also when nothing flows on it right now - except the safety overflows to
+            // the output port where nothing flows (they end at "+ to outside", see shownOutput)
+            for (Belt b : factory.getLogistics().getBelts()) {
+                if (b.from().kind() == End.Kind.PORT) {
+                    in.putIfAbsent(Resource.valueOf(b.from().handle()), 0f);
+                }
+            }
+            out.keySet().removeIf(r -> !shownOutput(factory, r));
+        }
+        List<FactoryGraph.Port> imports = sorted(in).stream()
                 .map(e -> port(e.getKey(), e.getValue(), state.getSave().linked(index, e.getKey(), false))).toList();
-        List<FactoryGraph.Port> exports = sorted(factory.getPortOutputs()).stream()
+        List<FactoryGraph.Port> exports = sorted(out).stream()
                 .map(e -> port(e.getKey(), e.getValue(), state.getSave().linked(index, e.getKey(), true))).toList();
         return new FactoryGraph.FactoryBox(index, factory.getName(), factory.getX(), factory.getY(), width, height,
                 power == 0 ? "" : (power > 0 ? "+" : "") + Format.power(power), imports, exports,
-                state.isFactorySelected() && Integer.valueOf(index).equals(state.getSelectedFactoryIndex()));
+                state.isFactorySelected() && Integer.valueOf(index).equals(state.getSelectedFactoryIndex()),
+                factory.isLogisticsMode());
+    }
+
+    // logistics mode: the output port shows a chip for a resource only when something really goes out
+    private static boolean shownOutput(Factory factory, Resource resource) {
+        return factory.getPortOutputs().getOrDefault(resource, 0f) >= 0.01f;
     }
 
     private static List<Map.Entry<Resource, Float>> sorted(Map<Resource, Float> amounts) {
@@ -748,7 +1220,7 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
                 l.resource().name(), l.resource().getDisplayName(), Icons.url(l.resource()),
                 Format.perMinute(l.resource(), l.amountPerMinute()), l.resource().isFluid(),
                 transport(l.resource(), l.amountPerMinute()), l.equals(state.getSelectedLink()), over,
-                Icons.pipeColor(l.resource()));
+                Icons.pipeColor(l.resource()), null, null, null, null);
     }
 
     private FactoryGraph.MachineNode node(int index, Factory factory, FactoryMachine machine, GameSettings settings) {
@@ -795,7 +1267,178 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
         return new FactoryGraph.MachineNode(index, machine.getId(), machine.getMachine().name(), title, machine.getQuantity(),
                 missing != null ? missing : SelectionBar.describe(machine), info(machine, settings), missing != null,
                 machine.getX(), machine.getY(), inputs, outputs, machine.isAcceptingAnyItem(), openInputs, openOutputs,
-                selected, problem);
+                selected, problem, factory.isLogisticsMode() ? lx(factory, machine, settings) : null);
+    }
+
+    // logistics mode: the single machines of the group with their connectors and how fast each one runs
+    private static FactoryGraph.Lx lx(Factory factory, FactoryMachine machine, GameSettings settings) {
+        Machines type = machine.getMachine();
+        List<String> ins = LogisticsGrid.inputs(factory, machine, settings);
+        List<String> outs = LogisticsGrid.outputs(factory, machine, settings);
+        boolean open = LogisticsGrid.open(machine);
+        List<FactoryGraph.LxPort> inputs = new ArrayList<>();
+        for (int k = 0; k < ins.size(); k++) {
+            inputs.add(lxPort(ins.get(k), LogisticsGrid.column(type, 0, k, ins.size()), open));
+        }
+        List<FactoryGraph.LxPort> outputs = new ArrayList<>();
+        for (int k = 0; k < outs.size(); k++) {
+            outputs.add(lxPort(outs.get(k), LogisticsGrid.column(type, 0, k, outs.size()), open));
+        }
+        LogisticsSimulation.Result result = factory.getLogistics().getResult();
+        float[] ratios = result == null ? null : result.instances().get(machine.getId());
+        // what flows on the belt of every connector
+        Map<String, Float> flows = new java.util.HashMap<>();
+        if (result != null) {
+            for (Belt b : factory.getLogistics().getBelts()) {
+                LogisticsSimulation.BeltFlow f = result.belts().get(b.id());
+                if (b.to().kind() == End.Kind.MACHINE && b.to().id() == machine.getId()) {
+                    flows.put("in:" + b.to().instance() + ":" + b.to().handle(), f == null ? 0 : f.flow());
+                }
+                if (b.from().kind() == End.Kind.MACHINE && b.from().id() == machine.getId()) {
+                    flows.put("out:" + b.from().instance() + ":" + b.from().handle(), f == null ? 0 : f.flow());
+                }
+            }
+        }
+        Map<Resource, Float> need = machine.getInputsPerMinute(settings);
+        Map<Resource, Float> make = machine.getOutputsPerMinute(settings);
+        List<FactoryGraph.LxMachine> machines = new ArrayList<>();
+        boolean noPorts = ins.isEmpty() && outs.isEmpty();
+        for (int i = 0; i < machine.getQuantity(); i++) {
+            if (machine.isOpen()) {
+                machines.add(new FactoryGraph.LxMachine(i, 0, "", "stopped",
+                        "No recipe yet: connect a belt, the recipe follows from it (or pick one below)", null));
+                continue;
+            }
+            if (noPorts) {
+                machines.add(new FactoryGraph.LxMachine(i, 1, "", "full", "Runs (no belts needed)", null));
+                continue;
+            }
+            if (machine.isAcceptingAnyItem()) {
+                boolean connected = flows.containsKey("in:" + i + ":" + End.ANY);
+                machines.add(new FactoryGraph.LxMachine(i, connected ? 1 : 0, "", connected ? "full" : "stopped",
+                        connected ? "Takes everything that comes in" : "No belt into this sink", null));
+                continue;
+            }
+            float ratio = ratios == null || i >= ratios.length ? 0 : ratios[i];
+            String status = ratio >= 0.999f ? "full" : ratio <= 0.001f ? "stopped" : "partial";
+            List<String> why = new ArrayList<>();
+            for (String r : ins) {
+                Resource res = Resource.valueOf(r);
+                float perMachine = need.getOrDefault(res, 0f) / machine.getQuantity();
+                Float got = flows.get("in:" + i + ":" + r);
+                if (got == null) {
+                    why.add("no belt brings " + res.getDisplayName());
+                } else if (got < perMachine * 0.999f) {
+                    why.add("gets " + Format.number(got) + " of " + Format.perMinute(res, perMachine) + " " + res.getDisplayName());
+                }
+            }
+            for (String r : outs) {
+                Resource res = Resource.valueOf(r);
+                float perMachine = make.getOrDefault(res, 0f) / machine.getQuantity();
+                Float sent = flows.get("out:" + i + ":" + r);
+                if (sent == null) {
+                    why.add(res.getDisplayName() + " has no belt yet (counted as taken away)");
+                } else if (sent < perMachine * 0.999f && ratio < 0.999f) {
+                    why.add("can get rid of " + Format.number(sent) + " of " + Format.perMinute(res, perMachine) + " "
+                            + res.getDisplayName());
+                }
+            }
+            String tip = "Machine " + (i + 1) + ": runs at " + Format.number(ratio * 100) + " %"
+                    + (why.isEmpty() || status.equals("full") ? "" : "\n" + String.join("\n", why));
+            // label = what this machine really makes per minute (main output, or what it uses when it makes nothing,
+            // e.g. a generator) like the amounts of the simple mode; the % is in the tooltip and the selection bar
+            String shown = !outs.isEmpty() ? outs.getFirst() : ins.getFirst();
+            Resource shownRes = Resource.valueOf(shown);
+            float rate = (!outs.isEmpty() ? make : need).getOrDefault(shownRes, 0f) / machine.getQuantity();
+            String label = Format.number(ratio * rate);
+            tip += "\n" + (!outs.isEmpty() ? "Makes " : "Uses ") + Format.perMinute(shownRes, ratio * rate) + " "
+                    + shownRes.getDisplayName() + " (" + Format.perMinute(shownRes, rate) + " at 100 %)";
+            // below 100 %: what it makes (status color) / what it could make (grey)
+            machines.add(new FactoryGraph.LxMachine(i, ratio, label, status, tip,
+                    status.equals("full") ? null : Format.number(rate)));
+        }
+        return new FactoryGraph.Lx(LogisticsGrid.subColumns(machine), LogisticsGrid.columnsPerMachine(type), inputs, outputs, machines);
+    }
+
+    private static FactoryGraph.LxPort lxPort(String handle, int offset, boolean open) {
+        if (End.ANY.equals(handle)) {
+            return new FactoryGraph.LxPort(handle, open ? "Free: drag a belt here, the recipe follows from it" : "Any item",
+                    null, false, offset);
+        }
+        Resource r = Resource.valueOf(handle);
+        return new FactoryGraph.LxPort(handle, r.getDisplayName(), Icons.url(r), r.isFluid(), offset);
+    }
+
+    private FactoryGraph.PartNode partNode(int factory, Part part, LogisticsSimulation.Result result) {
+        Resource r = result == null ? null : result.partResources().get(part.getId());
+        float flow = result == null ? 0 : result.partFlows().getOrDefault(part.getId(), 0f);
+        boolean selected = Integer.valueOf(factory).equals(state.getSelectedFactoryIndex())
+                && Integer.valueOf(part.getId()).equals(state.getSelectedPartId());
+        return new FactoryGraph.PartNode(factory, part.getId(), part.getType().name(), part.getType().getDisplayName(),
+                part.getX(), part.getY(), r == null ? null : r.name(), r == null ? null : Icons.url(r),
+                r == null ? "" : Format.perMinute(r, flow), part.getType().isFluid(), selected, partTip(part.getType()),
+                part.getRotation(), connectedSides(factory, part));
+    }
+
+    // sides of a part that have a belt (the others are drawn faint until the mouse is on the part)
+    private List<String> connectedSides(int factory, Part part) {
+        List<String> sides = new ArrayList<>();
+        for (Belt b : state.getSave().getFactories().get(factory).getLogistics().getBelts()) {
+            for (End end : List.of(b.from(), b.to())) {
+                if (end.kind() == End.Kind.PART && end.id() == part.getId()) {
+                    sides.add(end.handle());
+                }
+            }
+        }
+        return sides;
+    }
+
+    static String partTip(PartType type) {
+        return switch (type) {
+            case SPLITTER -> "Splitter: in at the back of the arrow, out on the other three sides. Shares evenly, what "
+                    + "one side can not take goes to the others.";
+            case OVERFLOW_SPLITTER -> "Smart Splitter set to overflow: in at the back of the arrow. Fills the two "
+                    + "sides first, only the rest goes on straight ahead.";
+            case MERGER -> "Merger: in on three sides, out where the arrow points. Takes evenly from all inputs.";
+            case JUNCTION -> "Pipeline Junction: in at the back and the left side of the arrow, out ahead and right. "
+                    + "Fills the side output first, the rest flows on.";
+        };
+    }
+
+    private FactoryGraph.Edge beltEdge(int factory, Belt belt, LogisticsSimulation.Result result) {
+        LogisticsSimulation.BeltFlow f = result == null ? null : result.belts().get(belt.id());
+        Resource r = f == null ? null : f.resource();
+        float flow = f == null ? 0 : f.flow();
+        boolean tooSmall = f != null && f.tooSmall();
+        float cap = belt.tier().getPerMinute();
+        float load = (tooSmall ? f.wanted() : flow) / cap;
+        boolean selected = Integer.valueOf(factory).equals(state.getSelectedFactoryIndex())
+                && Integer.valueOf(belt.id()).equals(state.getSelectedBeltId());
+        return new FactoryGraph.Edge(beltId(factory, belt), "lbelt", endNode(factory, belt.from()), endNode(factory, belt.to()),
+                r == null ? "" : r.name(), r == null ? "Nothing yet" : r.getDisplayName(), r == null ? null : Icons.url(r),
+                r == null ? "0" : Format.perMinute(r, flow), belt.tier().isFluid(),
+                r == null ? List.of() : transport(r, tooSmall ? f.wanted() : flow), selected, tooSmall,
+                r == null ? null : Icons.pipeColor(r), handle(belt.from(), true),
+                belt.to().kind() == End.Kind.PORT && LogisticsGrid.resource(belt.to().handle()) != null
+                        && !shownOutput(state.getSave().getFactories().get(factory), LogisticsGrid.resource(belt.to().handle()))
+                        ? "fcollect:" + End.ANY : handle(belt.to(), false),
+                belt.tier().getShortName(), Format.number(load * 100) + " %");
+    }
+
+    private static String endNode(int factory, End end) {
+        return switch (end.kind()) {
+            case MACHINE -> "m:" + factory + ":" + end.id();
+            case PART -> "p:" + factory + ":" + end.id();
+            case PORT -> "f:" + factory;
+        };
+    }
+
+    private static String handle(End end, boolean source) {
+        return switch (end.kind()) {
+            case MACHINE -> (source ? "lout:" : "lin:") + end.handle() + ":" + end.instance();
+            case PART -> (source ? "pout:" : "pin:") + end.handle();
+            case PORT -> (source ? "ffeed:" : "fcollect:") + end.handle();
+        };
     }
 
     private static String info(FactoryMachine machine, GameSettings settings) {
@@ -836,7 +1479,8 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
         return new FactoryGraph.Edge(edgeId(index, c), kind, machineId(index, c.fromMachineId()), machineId(index, c.toMachineId()),
                 c.resource().name(), c.resource().getDisplayName(), Icons.url(c.resource()),
                 Format.perMinute(c.resource(), c.amountPerMinute()), c.resource().isFluid(),
-                transport(c.resource(), c.amountPerMinute()), selected, mismatch, Icons.pipeColor(c.resource()));
+                transport(c.resource(), c.amountPerMinute()), selected, mismatch, Icons.pipeColor(c.resource()),
+                null, null, null, null);
     }
 
     // belts / pipes needed for an amount, per tier

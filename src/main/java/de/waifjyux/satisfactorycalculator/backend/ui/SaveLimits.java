@@ -18,7 +18,10 @@ public final class SaveLimits {
     private SaveLimits() {
     }
 
-    public static final int MAX_NAME = 100;                // characters of a world / factory name
+    public static final int MAX_NAME = 100;
+    public static final int MAX_LOGISTICS_QUANTITY = 200;  // machines in one box in the logistics mode (each one is drawn)
+    public static final int MAX_PARTS = 5000;              // splitters / mergers / junctions over all factories
+    public static final int MAX_BELTS = 8000;              // belts / pipes of the logistics mode over all factories                // characters of a world / factory name
 
     // null if the save is within the limits and consistent, otherwise a message for the user. Also protects against
     // edited / broken saves (a belt to a machine that does not exist would break the page later).
@@ -32,12 +35,23 @@ public final class SaveLimits {
         }
         int groups = 0;
         int connections = 0;
+        int parts = 0;
+        int belts = 0;
         for (Factory factory : save.getFactories()) {
             groups += factory.getMachines().size();
             connections += factory.getConnections().size();
+            if (factory.isLogisticsMode()) {
+                // the connections are derived from the belts there, the belts count on their own
+                connections -= factory.getConnections().size();
+                belts += factory.getLogistics().getBelts().size();
+                parts += factory.getLogistics().getParts().size();
+            }
             for (FactoryMachine machine : factory.getMachines()) {
                 if (machine.getQuantity() > MAX_QUANTITY) {
                     return "At most " + MAX_QUANTITY + " machines in one box";
+                }
+                if (factory.isLogisticsMode() && machine.getQuantity() > MAX_LOGISTICS_QUANTITY) {
+                    return "At most " + MAX_LOGISTICS_QUANTITY + " machines in one box in the logistics mode";
                 }
             }
             for (Connection c : factory.getConnections()) {
@@ -48,6 +62,12 @@ public final class SaveLimits {
         }
         if (groups > MAX_MACHINE_GROUPS) {
             return "At most " + MAX_MACHINE_GROUPS + " machine boxes per world, use bigger machine groups (×) instead";
+        }
+        if (belts > MAX_BELTS) {
+            return "At most " + MAX_BELTS + " belts / pipes in the logistics mode per world";
+        }
+        if (parts > MAX_PARTS) {
+            return "At most " + MAX_PARTS + " splitters / mergers per world";
         }
         if (connections > MAX_CONNECTIONS) {
             return "At most " + MAX_CONNECTIONS + " belts per world";
@@ -81,6 +101,26 @@ public final class SaveLimits {
                 if (machine == null || machine.getMachine() == null || machine.getId() <= 0 || !ids.add(machine.getId())
                         || !Double.isFinite(machine.getX()) || !Double.isFinite(machine.getY())) {
                     return "The save has a broken machine";
+                }
+            }
+            if (factory.isLogisticsMode()) {
+                var lx = factory.getLogistics();
+                if (lx.getParts() == null || lx.getBelts() == null) {
+                    return "The save is incomplete";
+                }
+                java.util.Set<Integer> partIds = new java.util.HashSet<>();
+                for (var part : lx.getParts()) {
+                    if (part == null || part.getType() == null || !partIds.add(part.getId())
+                            || !Double.isFinite(part.getX()) || !Double.isFinite(part.getY())) {
+                        return "The save has a broken splitter / merger";
+                    }
+                }
+                for (var belt : lx.getBelts()) {
+                    if (belt == null || belt.from() == null || belt.to() == null || belt.tier() == null
+                            || belt.from().kind() == null || belt.to().kind() == null
+                            || belt.from().handle() == null || belt.to().handle() == null) {
+                        return "The save has a broken belt";
+                    }
                 }
             }
             for (Connection c : factory.getConnections()) {

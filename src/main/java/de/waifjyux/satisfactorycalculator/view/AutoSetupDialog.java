@@ -78,6 +78,8 @@ class AutoSetupDialog extends Dialog {
     private final Map<Resource, Source> process = new EnumMap<>(Resource.class);
     private final Set<Resource> sink = EnumSet.noneOf(Resource.class);
     private final Set<Resource> reuse = EnumSet.noneOf(Resource.class);
+    // left overs the user picked something for (else a reusable one is used in the factory by default)
+    private final Set<Resource> decided = EnumSet.noneOf(Resource.class);
     private Plan plan;
 
     /**
@@ -126,6 +128,7 @@ class AutoSetupDialog extends Dialog {
             process.clear();
             sink.clear();
             reuse.clear();
+            decided.clear();
             target.setPrefixComponent(e.getValue() == null ? null : Icons.image(e.getValue(), 20));
             replan();
         });
@@ -158,6 +161,7 @@ class AutoSetupDialog extends Dialog {
             process.clear();
             sink.clear();
             reuse.clear();
+            decided.clear();
             fuel.setPrefixComponent(Icons.image(fuelItem(e.getValue()), 20));
             replan();
         });
@@ -191,6 +195,7 @@ class AutoSetupDialog extends Dialog {
             process.clear();
             sink.clear();
             reuse.clear();
+            decided.clear();
             amount.setValue(power ? megawatts : itemAmount);       // replans
             replan();
         });
@@ -301,9 +306,20 @@ class AutoSetupDialog extends Dialog {
         }
         Map<Resource, Float> existing = useExisting.isVisible() && useExisting.getValue()
                 ? PlanBuilder.existingSupply(factory, settings) : Map.of();
-        plan = ProductionPlanner.plan(new ProductionPlanner.Request(item, power ? 0 : perMinute.floatValue(), settings,
-                sources, asInput, miner.value, quality.value, exactClock.value, existing, process, sink, reuse,
-                power ? new ProductionPlanner.Power(burn, perMinute.floatValue()) : null));
+        // default for left overs (user 2026-11-30): use them in this factory when possible; every round can make
+        // other left overs reusable, so a few rounds
+        for (int round = 0; round < 4; round++) {
+            plan = ProductionPlanner.plan(new ProductionPlanner.Request(item, power ? 0 : perMinute.floatValue(), settings,
+                    sources, asInput, miner.value, quality.value, exactClock.value, existing, process, sink, reuse,
+                    power ? new ProductionPlanner.Power(burn, perMinute.floatValue()) : null));
+            Set<Resource> more = EnumSet.noneOf(Resource.class);
+            plan.reusable().stream().filter(r -> !decided.contains(r) && !reuse.contains(r)
+                    && !process.containsKey(r) && !sink.contains(r)).forEach(more::add);
+            if (more.isEmpty()) {
+                break;
+            }
+            reuse.addAll(more);
+        }
 
         // like in the factory: brought in + ore on top, the item at the bottom
         List<Step> steps = plan.steps().stream()
@@ -609,6 +625,7 @@ class AutoSetupDialog extends Dialog {
             process.remove(resource);
             sink.remove(resource);
             reuse.remove(resource);
+            decided.add(resource);
             switch (e.getValue().kind()) {
                 case REUSE -> reuse.add(resource);
                 case SINK -> sink.add(resource);
