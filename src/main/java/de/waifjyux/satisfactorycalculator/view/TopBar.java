@@ -233,7 +233,9 @@ class TopBar extends Div {
         drawnChoice.setIcon(preview(Icons.drawnUrl(Resource.IRON_PLATE)));
         drawnChoice.getElement().setAttribute("title", "Simple drawn icons");
         drawnChoice.addClickListener(e -> setGamePictures(false));
-        gameChoice.setIcon(preview("icons/official/resources/" + Resource.IRON_PLATE.name() + ".png"));
+        // without the game pictures on the server the preview would be a broken image
+        gameChoice.setIcon(preview(available ? "icons/official/resources/" + Resource.IRON_PLATE.name() + ".png"
+                : Icons.drawnUrl(Resource.IRON_PLATE)));
         gameChoice.setEnabled(available);
         gameChoice.getElement().setAttribute("title", available
                 ? "Item icons and building pictures from Satisfactory"

@@ -132,9 +132,10 @@ class HelpDialog extends Dialog {
         Div dark = card("Dark", swatch("pl-first-swatch-dark"));
         Div light = card("Light", swatch("pl-first-swatch-light"));
         Div drawn = card("PioneerLab", samples(Icons::drawnUrl, DRAWN_MACHINES::get));
-        Div game = card("From the game", samples(r -> "icons/official/resources/" + r.name() + ".png",
-                m -> "icons/official/machines/" + m + ".png"));
         boolean available = Icons.gamePicturesAvailable();
+        // without the game pictures on the server the card shows the drawn ones (it is disabled then anyway)
+        Div game = available ? card("From the game", samples(r -> "icons/official/resources/" + r.name() + ".png",
+                m -> "icons/official/machines/" + m + ".png")) : card("From the game", samples(Icons::drawnUrl, DRAWN_MACHINES::get));
         Runnable mark = () -> {
             active(dark, !topBar.isLight());
             active(light, topBar.isLight());
