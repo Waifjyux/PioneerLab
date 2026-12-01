@@ -65,6 +65,18 @@ public class Factory {
         this.y = y;
     }
 
+    // removes every machine, belt and part, name / place / mode stay (links to its ports go with removeInvalidLinks);
+    // returns the number of machine groups removed
+    public int clear() {
+        int removed = machines.size();
+        machines.clear();
+        connections.clear();
+        if (logistics != null) {
+            logistics = new de.waifjyux.satisfactorycalculator.backend.logistics.Logistics();
+        }
+        return removed;
+    }
+
     // ---------- Logistics mode ----------
 
     @JsonIgnore

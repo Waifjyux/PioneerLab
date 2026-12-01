@@ -12,6 +12,7 @@ export type Rect = { x: number; y: number; w: number; h: number };
 export type Point = [number, number];
 
 const G = 13;            // grid step (a fifth of a connector column, 65 px)
+const GY = 16;           // vertical grid step (a fifth of a sub row, 80 px)
 const STUB = 16;         // straight piece out of / into a connector
 const MARGIN = 8;        // distance to machines / parts
 const BEND = G * 3;      // cost of a corner
@@ -66,8 +67,10 @@ function routeGroup(list: RouteRequest[], rects: Rect[], routes: Map<string, Poi
     minX -= 3 * G; minY -= 3 * G; maxX += 3 * G; maxY += 3 * G;
     const exactX = stubs.flatMap((s) => [s.s1[0], s.t1[0]]);
     const exactY = stubs.flatMap((s) => [s.s1[1], s.t1[1]]);
-    const xs = lines(minX, maxX, exactX);
-    const ys = lines(minY, maxY, exactY);
+    // the lattice lines up with the connectors (columns 65 px apart, centred at 32.5 = 2.5 x 13; rows 80 px = 5 x 16):
+    // started at the edge of the area it was shifted by a random amount and the belts took other ways every time
+    const xs = lines(minX, maxX, exactX, G, 32.5);
+    const ys = lines(minY, maxY, exactY, GY, 0);
     const nx = xs.length, ny = ys.length;
     if (nx * ny > MAX_NODES) {
         return;
@@ -94,7 +97,18 @@ function routeGroup(list: RouteRequest[], rects: Rect[], routes: Map<string, Poi
         // the two ends face each other on one line with nothing in between (e.g. a merger right below the
         // connector): a straight piece, no stubs needed
         if (straight(s.r, rects)) {
-            routes.set(s.r.id, [[round(s.r.sx), round(s.r.sy)], [round(s.r.tx), round(s.r.ty)]]);
+            // one line on the source's axis, a few px offset are taken on the last 8 px (too small to see as a jog)
+            const from: Point = [round(s.r.sx), round(s.r.sy)];
+            const to: Point = [round(s.r.tx), round(s.r.ty)];
+            const vert = out(s.r.sSide)[0] === 0;
+            const off = vert ? to[0] - from[0] : to[1] - from[1];
+            if (Math.abs(off) < 1) {
+                routes.set(s.r.id, [from, to]);
+            } else {
+                const dir = vert ? Math.sign(to[1] - from[1]) : Math.sign(to[0] - from[0]);
+                const knee: Point = vert ? [from[0], to[1] - dir * 8] : [to[0] - dir * 8, from[1]];
+                routes.set(s.r.id, [from, knee, to]);
+            }
             continue;
         }
         const si = index(xs, s.s1[0]), sj = index(ys, s.s1[1]);
@@ -129,11 +143,11 @@ function routeGroup(list: RouteRequest[], rects: Rect[], routes: Map<string, Poi
     }
 }
 
-// lattice every G px + the exact values (lattice values too close to an exact one are dropped)
-function lines(min: number, max: number, exact: number[]): number[] {
+// lattice every `step` px from `origin` + the exact values (lattice values too close to an exact one are dropped)
+function lines(min: number, max: number, exact: number[], step: number, origin: number): number[] {
     const set = new Set<number>(exact.map(round));
     const ex = [...set];
-    for (let v = Math.floor(min / G) * G; v <= max; v += G) {
+    for (let v = Math.floor((min - origin) / step) * step + origin; v <= max; v += step) {
         if (ex.every((e) => Math.abs(e - v) > 4)) {
             set.add(v);
         }
@@ -143,14 +157,16 @@ function lines(min: number, max: number, exact: number[]): number[] {
 
 function straight(r: RouteRequest, rects: Rect[]): boolean {
     const a = out(r.sSide), b = out(r.tSide);
-    const vertical = Math.abs(r.sx - r.tx) < 1 && a[0] === 0 && b[0] === 0 && a[1] === -b[1] && Math.sign(r.ty - r.sy) === a[1];
-    const horizontal = Math.abs(r.sy - r.ty) < 1 && a[1] === 0 && b[1] === 0 && a[0] === -b[0] && Math.sign(r.tx - r.sx) === a[0];
+    // a few px apart still counts as one line (handles are measured, connectors sit a little inside their box): drawn
+    // straight instead of a small jog with two corners
+    const vertical = Math.abs(r.sx - r.tx) < 6 && a[0] === 0 && b[0] === 0 && a[1] === -b[1] && Math.sign(r.ty - r.sy) === a[1];
+    const horizontal = Math.abs(r.sy - r.ty) < 6 && a[1] === 0 && b[1] === 0 && a[0] === -b[0] && Math.sign(r.tx - r.sx) === a[0];
     if (!vertical && !horizontal) {
         return false;
     }
-    // the piece between the ends (2 px in from both) must not touch a box
-    const x1 = Math.min(r.sx, r.tx) + (horizontal ? 2 : -1), x2 = Math.max(r.sx, r.tx) - (horizontal ? 2 : -1);
-    const y1 = Math.min(r.sy, r.ty) + (vertical ? 2 : -1), y2 = Math.max(r.sy, r.ty) - (vertical ? 2 : -1);
+    // the piece between the ends (6 px in from both) must not touch a box
+    const x1 = Math.min(r.sx, r.tx) + (horizontal ? 6 : -1), x2 = Math.max(r.sx, r.tx) - (horizontal ? 6 : -1);
+    const y1 = Math.min(r.sy, r.ty) + (vertical ? 6 : -1), y2 = Math.max(r.sy, r.ty) - (vertical ? 6 : -1);
     return !rects.some((o) => x1 < o.x + o.w && o.x < x2 && y1 < o.y + o.h && o.y < y2);
 }
 

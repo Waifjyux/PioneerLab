@@ -394,73 +394,13 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
             Notifications.info("Nothing to build, the machines in the factory already make enough");
             return;
         }
-        List<ProductionPlanner.Step> steps = plan.steps().stream().filter(s -> created.containsKey(s.item())).toList();
-        List<Integer> depths = steps.stream().map(ProductionPlanner.Step::depth).distinct().sorted().toList();
-        Map<Integer, List<ProductionPlanner.Step>> rows = new java.util.HashMap<>();
-        steps.forEach(s -> rows.computeIfAbsent(depths.indexOf(s.depth()), k -> new ArrayList<>()).add(s));
-        int width = rows.values().stream().mapToInt(List::size).max().orElse(1);
-
-        // bottom row first, the rows above follow their consumers: a supplier goes above the input it feeds (an
-        // input on the left side of the machine -> supplier more to the left), so the belts do not cross
-        Map<Resource, Double> column = new java.util.EnumMap<>(Resource.class);
-        // the generators of a power target sit centred below the chain, their inputs count like a consumer
-        int generatorColumn = Math.max(0, (width - 1) / 2);
-        List<Resource> generatorInputs = plan.generators() == null ? List.of()
-                : plan.generators().inputs().keySet().stream().sorted().toList();
-        for (int row = depths.size() - 1; row >= 0; row--) {
-            List<ProductionPlanner.Step> line = new ArrayList<>(rows.get(row));
-            line.sort(Comparator.comparingDouble(s -> {
-                java.util.stream.DoubleStream.Builder at = java.util.stream.DoubleStream.builder();
-                steps.stream().filter(c -> c.inputs().containsKey(s.item()) && column.containsKey(c.item()))
-                        .forEach(c -> at.add(column.get(c.item()) + inputOffset(c, s.item())));
-                int g = generatorInputs.indexOf(s.item());
-                if (g >= 0) {
-                    at.add(generatorColumn + (g + 0.5) / generatorInputs.size() - 0.5);
-                }
-                return at.build().average().orElse(0);
-            }));
-            int offset = (width - line.size()) / 2;
-            for (int i = 0; i < line.size(); i++) {
-                column.put(line.get(i).item(), (double) offset + i);
-                created.get(line.get(i).item()).setPosition(originX + (offset + i) * CELL_WIDTH, originY + row * CELL_HEIGHT);
-            }
-        }
-
-        // the generators of a power target: the bottom row of the chain (where the target item would be)
-        int chainRows = depths.size();
-        if (built.generators() != null) {
-            built.generators().setPosition(originX + generatorColumn * CELL_WIDTH,
-                    originY + chainRows * CELL_HEIGHT);
-            chainRows++;
-        }
-
-        // what uses up the left overs (processing machines, AWESOME Sink): one row below the chain, centred
-        List<FactoryMachine> leftoverRow = new ArrayList<>(built.processing());
-        if (built.sink() != null) {
-            leftoverRow.add(built.sink());
-        }
-        int leftoverOffset = Math.max(0, (width - leftoverRow.size()) / 2);
-        for (int i = 0; i < leftoverRow.size(); i++) {
-            leftoverRow.get(i).setPosition(originX + (leftoverOffset + i) * CELL_WIDTH, originY + chainRows * CELL_HEIGHT);
-        }
-
-        // machines without an item of their own (Resource Well Pressurizer) go next to their well extractors; they
-        // were added in the same order as the extractors, so the n-th pressurizer belongs to the n-th well
-        List<FactoryMachine> wells = factory.getMachines().stream()
-                .filter(m -> created.containsValue(m) && m.getMachine() == Machines.RESOURCE_WELL_EXTRACTOR).toList();
-        List<FactoryMachine> extras = factory.getMachines().stream()
-                .filter(m -> !created.containsValue(m) && !placedBefore.contains(m) && !leftoverRow.contains(m)
-                        && m != built.generators()).toList();
-        for (int i = 0; i < extras.size(); i++) {
-            FactoryMachine m = extras.get(i);
-            FactoryMachine well = i < wells.size() ? wells.get(i) : null;
-            double y = well != null ? well.getY() : originY;
-            double x = (well != null ? well.getX() : originX) + CELL_WIDTH;
-            while (occupied(factory, m, x, y)) {
-                x += CELL_WIDTH;
-            }
-            m.setPosition(x, y);
-        }
+        // every new machine (chain, generators, what uses the left overs, pressurizers) arranged by its belts: rows
+        // follow the flow, few crossings, short belts (FactoryLayout)
+        List<FactoryMachine> fresh = factory.getMachines().stream().filter(m -> !placedBefore.contains(m)).toList();
+        Map<FactoryMachine, de.waifjyux.satisfactorycalculator.backend.ui.FactoryLayout.Place> places =
+                de.waifjyux.satisfactorycalculator.backend.ui.FactoryLayout.arrange(fresh, factory.getConnections(),
+                        state.getSettings(), m -> 1, m -> 1, 0);
+        places.forEach((m, p) -> m.setPosition(originX + p.x() * CELL_WIDTH, originY + p.row() * CELL_HEIGHT));
 
         // logistics mode: every machine on its own, belts as manifolds (a plan with too many machines stays simple)
         if (factory.isLogisticsMode()) {
@@ -482,14 +422,6 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
         Notifications.success("Built " + buildings + " buildings for " + what
                 + (moves > 0 ? " (factory moved to make room)" : ""));
         state.dataChanged();
-    }
-
-    // where an input sits on the machine box, from -0.5 (left edge) to 0.5 (right edge): the input chips are shown in
-    // the order of the Resource enum (EnumMap of FactoryMachine.getInputsPerMinute)
-    private static double inputOffset(ProductionPlanner.Step consumer, Resource input) {
-        List<Resource> ports = consumer.inputs().keySet().stream().sorted().toList();
-        int index = ports.indexOf(input);
-        return index < 0 ? 0 : (index + 0.5) / ports.size() - 0.5;
     }
 
     // moves the factory to the right until it does not overlap another one, returns how many cells it moved
@@ -744,11 +676,6 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
             }
         }
         throw new IllegalArgumentException("Connect the other side first, so it is clear what goes in / out here");
-    }
-
-    private static boolean occupied(Factory factory, FactoryMachine except, double x, double y) {
-        return factory.getMachines().stream()
-                .anyMatch(o -> o != except && Math.round(o.getX()) == Math.round(x) && Math.round(o.getY()) == Math.round(y));
     }
 
     // ---------- Overlap checks ----------
@@ -1352,7 +1279,7 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
         String title = machine.getMachine().getMachine().getName();
         boolean selected = state.isMachineSelected(index, machine.getId());
         return new FactoryGraph.MachineNode(index, machine.getId(), machine.getMachine().name(), title, machine.getQuantity(),
-                missing != null ? missing : SelectionBar.describe(machine), info(machine, settings), missing != null,
+                missing != null ? missing : SelectionBar.describe(machine), info(machine, settings, factory.isLogisticsMode()), missing != null,
                 machine.getX(), machine.getY(), inputs, outputs, machine.isAcceptingAnyItem(), openInputs, openOutputs,
                 selected, problem, factory.isLogisticsMode() ? lx(factory, machine, settings) : null);
     }
@@ -1544,9 +1471,10 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
         };
     }
 
-    private static String info(FactoryMachine machine, GameSettings settings) {
+    // clock speed (logistics mode: always, user 2026-12-01), somersloops, power of the group
+    private static String info(FactoryMachine machine, GameSettings settings, boolean alwaysClock) {
         List<String> parts = new ArrayList<>();
-        if (Math.abs(machine.getClockSpeed() - 1f) > EPSILON) {
+        if (alwaysClock && !machine.isOpen() || Math.abs(machine.getClockSpeed() - 1f) > EPSILON) {
             parts.add(Format.percent(machine.getClockSpeed()));
         }
         if (machine.getSomersloops() > 0) {

@@ -177,6 +177,19 @@ class SelectionBar extends Div {
                 add(unlink);
             }
         }
+        if (!factory.getMachines().isEmpty()) {
+            // empties the box (user 2026-12-01: to try another Auto setup without deleting and placing the factory
+            // again); name, place, mode and links stay, no question asked: Ctrl+Z brings it back
+            Button clear = new Button("Clear", VaadinIcon.ERASER.create(), e -> {
+                int removed = state.getFactory().clear();
+                Notifications.success("Factory cleared: " + removed + " machine group" + (removed == 1 ? "" : "s")
+                        + " removed (Ctrl+Z brings them back)");
+                state.dataChanged();
+            });
+            clear.addThemeVariants(ButtonVariant.LUMO_TERTIARY);
+            clear.setTooltipText("Removes every machine, belt, splitter and merger of this factory. Name, place and mode stay.");
+            add(clear);
+        }
         Div tools = tools();
         if (!factory.getMachines().isEmpty()) {
             tools.add(buildCostButton(() -> {

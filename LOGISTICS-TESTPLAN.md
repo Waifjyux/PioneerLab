@@ -1,7 +1,33 @@
-# Logistics-Mode – Stand 01.12.2026 (spät) und was du morgen testen kannst
+# Logistics-Mode – Stand 01.12.2026 (Nachmittag) und was du testen kannst
 
 Branch: `logistics` (nicht gepusht, nicht in `main`). Starten wie immer, dann **Strg+F5** im Browser
 (der Dev-Server baut die Oberfläche nur beim Neustart neu, alter Stand bleibt sonst im Cache).
+
+## Neu am 01.12.2026 (Nachmittag): Layout + Verlege-Regeln
+
+| Thema | Was jetzt passiert |
+|---|---|
+| Umschalten Simple → Logistics | Die Factory wird **neu angeordnet**: Reihen folgen dem Fluss (alles geht nach unten, nur Nebenprodukte wie das Wasser des Blenders gehen zurück nach oben), Miner direkt über ihren Verbrauchern, Produkt unten, Reihenfolge so, dass sich möglichst wenig kreuzt. Auto setup (beide Modi) nutzt dasselbe Layout. „Lay belts again“ lässt die Maschinen stehen. |
+| Junctions / Merger falsch gedreht | Nach dem Verlegen wird jedes Teil gedreht und seine gleichwertigen Seiten getauscht, bis jede Leitung auf der Seite rein / raus geht, wo sie herkommt / hinwill. Junctions dürfen dafür beide Ausgänge nutzen (die Maschine wird immer zuerst gefüllt). |
+| Wasser-Rücklauf (Battery) | Ein zurückkommendes Wasser geht direkt in den freien Eingang der Junction der ersten Maschine (keine Extra-Junction mit Schleife mehr). |
+| Merger-Ketten | Laufen jetzt **zu** den Verbrauchern hin (Plastik bei Computer lief erst weg und dann zurück). |
+| Kleine Zacken | Splitter → Maschine und Teil → Teil sind gerade Linien (vorher fast überall zwei kleine Knicke). Die Belts sehen bei jedem Laden gleich aus (vorher zufällig je nach Zoom beim Messen). |
+| Clear | Neuer Knopf in der Factory-Leiste: leert die Factory (Name, Platz, Modus bleiben, Strg+Z holt alles zurück). |
+| MW + Takt | Maschinen im Logistics-Mode zeigen wieder „93.75 % · -29.38 MW“. |
+
+Gemessen (Auto setup, Logistics): Motor 707 → 83 Knicke, 70 → 18 Kreuzungen, Belt-Länge −49 %;
+Computer 893 → 213 Knicke, 116 → 61 Kreuzungen; Battery 58 → 39 Knicke.
+
+### Testliste dazu
+
+1. **Battery** Auto setup in Logistics → Wasser: Extraktor + Scrap-Wasser in eine Junction, Blender-Wasser direkt in
+   die Junction über der Alumina-Raffinerie, keine Schleifen. Alumina Solution kommt von der richtigen Seite rein.
+2. **Computer / Motor / Modular Frame** → Manifolds gerade, Merger-Ketten Richtung Verbraucher.
+3. Simple-Factory mit Battery bauen (Auto setup), dann **Logistics** klicken → Factory wird neu angeordnet.
+4. **Clear** in einer vollen Factory → leer, Strg+Z → alles wieder da. Danach Auto setup erneut.
+5. Maschinen-Box im Logistics-Mode: Takt % und MW stehen unter dem Rezept.
+6. Bekannt: die 4 Eingänge des Manufacturers kreuzen sich in der Splitter-Reihe darüber (bei 4 Leitungen in einer
+   Reihe nicht vermeidbar).
 
 ## Was neu ist (seit dem letzten Commit 9d4918f)
 

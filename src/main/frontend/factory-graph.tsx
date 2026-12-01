@@ -333,6 +333,7 @@ function LxMachineNode({ id, data, selected }: NodeProps<MachineFlowNode>) {
                             <span className="pl-machine-name">{data.title}</span>
                         </div>
                         {data.recipe && <div className={`pl-machine-recipe ${data.missing ? 'pl-missing' : ''}`}>{data.recipe}</div>}
+                        {data.info && <div className="pl-machine-info">{data.info}</div>}
                     </div>
                 </div>
                 {lx.machines.map((m) => lx.outputs.map((p) => (
@@ -1032,8 +1033,13 @@ function Graph({ model, events }: { model: Model; events: Events }) {
         if (belts.length === 0 || (nodeDrag.current && belts.length > 60)) {
             return null;
         }
+        // measured positions carry sub pixel noise (measured at whatever zoom the node had then): snapped to 2.5 px
+        // (every connector / part position is a multiple of it), otherwise the same factory was routed differently
+        // from one page load to the next
+        const snap = (v: number) => Math.round(v / 2.5) * 2.5;
         const obstacles = new Map<string, Rect[]>();
-        const add = (group: string, r: Rect) => obstacles.set(group, [...(obstacles.get(group) ?? []), r]);
+        const add = (group: string, r: Rect) => obstacles.set(group, [...(obstacles.get(group) ?? []),
+            { x: snap(r.x), y: snap(r.y), w: snap(r.w), h: snap(r.h) }]);
         for (const n of nodeLookup.values()) {
             const abs = n.internals.positionAbsolute;
             const w = n.measured?.width ?? 0, h = n.measured?.height ?? 0;
@@ -1052,7 +1058,7 @@ function Graph({ model, events }: { model: Model; events: Events }) {
                 return null;
             }
             const abs = n.internals.positionAbsolute;
-            return { x: abs.x + hb.x + hb.width / 2, y: abs.y + hb.y + hb.height / 2, side: hb.position as Side };
+            return { x: snap(abs.x + hb.x + hb.width / 2), y: snap(abs.y + hb.y + hb.height / 2), side: hb.position as Side };
         };
         const requests: RouteRequest[] = [];
         for (const e of belts) {

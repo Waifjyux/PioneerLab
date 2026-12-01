@@ -160,6 +160,20 @@ public final class LogisticsSimulation {
             for (int k = 0; k < outs.size(); k++) {
                 priority[k] = part.getType().getPriority().contains(belts.get(outs.get(k)).from().handle());
             }
+            if (part.getType() == PartType.JUNCTION) {
+                // a junction has no favourite side in the game: the machines on it fill first, the line goes on with the
+                // rest (so the builder can turn it and use either output side for the machine)
+                boolean anyMachine = false;
+                for (int k = 0; k < outs.size(); k++) {
+                    priority[k] = belts.get(outs.get(k)).to().kind() == End.Kind.MACHINE;
+                    anyMachine |= priority[k];
+                }
+                if (!anyMachine) {
+                    for (int k = 0; k < outs.size(); k++) {
+                        priority[k] = "B".equals(belts.get(outs.get(k)).from().handle());
+                    }
+                }
+            }
             nodeOf.put("p" + part.getId(), updates.size());
             updates.add(() -> hub(ins, outs, priority, offer, accept, offerRaw, acceptRaw, cap, dead, mode[0]));
         }
