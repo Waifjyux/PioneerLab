@@ -394,10 +394,6 @@ function PartNode({ id, data, selected }: NodeProps<PartFlowNode>) {
                 {sides.inputs.map((side) => (
                     <Handle key={`i${side}`} type="target" position={turned(side, rotation)} id={PIN + side} className={`pl-handle pl-part-handle ${tint} ${(data.connected ?? []).includes(side) ? '' : 'pl-part-free'}`} />
                 ))}
-                {(data.spare ?? []).map((side) => (
-                    <span key={`s${side}`} className={`pl-part-spare pl-part-spare-${turned(side, rotation)}`}
-                          title="Spare: if this line backs up, the rest goes to the output port (nothing flows there now)" />
-                ))}
                 {sides.outputs.map((side) => (
                     <Handle key={`o${side}`} type="source" position={turned(side, rotation)} id={POUT + side}
                             className={`pl-handle pl-part-handle pl-part-out ${tint} ${(data.connected ?? []).includes(side) ? '' : 'pl-part-free'}`} />

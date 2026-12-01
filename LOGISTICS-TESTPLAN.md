@@ -1,4 +1,4 @@
-# Logistics-Mode – Stand 01.12.2026 und was du morgen testen kannst
+# Logistics-Mode – Stand 01.12.2026 (spät) und was du morgen testen kannst
 
 Branch: `logistics` (nicht gepusht, nicht in `main`). Starten wie immer, dann **Strg+F5** im Browser
 (der Dev-Server baut die Oberfläche nur beim Neustart neu, alter Stand bleibt sonst im Cache).
@@ -10,7 +10,8 @@ Branch: `logistics` (nicht gepusht, nicht in `main`). Starten wie immer, dann **
 | Factorys ließen sich nicht mehr bewegen | Ursache: ein alter Layout-Fehler irgendwo in der Welt (z. B. zwei Maschinen direkt übereinander aus der Zeit vor der Regel) hat **jede** Bewegung abgelehnt. Jetzt wird nur abgelehnt, was eine Änderung **neu** kaputt macht. Alte Fehler stören nicht mehr („Lay belts again“ räumt sie auf). |
 | AI Expansion Server / Supercomputer froren den Tab ein | Logistics-Mode jetzt max. **120 Maschinen pro Factory** (alle Gruppen zusammen). Größere Auto-Setups bleiben im Simple-Mode mit Hinweis, Umschalten wird mit Meldung abgelehnt. (AI Expansion Server = 807 Gebäude, Supercomputer = 440.) |
 | Belts durch Maschinen | Rundungsfehler im Router: bei krummen Zoomstufen bekam **kein** Belt eine Route. Behoben, jeder Belt wird geroutet. Gegenüberliegende Enden auf einer Linie = gerades Stück. |
-| Leere Belts / Pipes zu „+ to outside“ | Sicherheits-Überläufe, auf denen nichts fließt, werden nicht gezeichnet. Am Splitter zeigt ein **kurzer lila gestrichelter Stummel** die Reserve-Seite (Tooltip erklärt es). Sobald etwas fließt, erscheint der Belt. |
+| Leere Belts / Pipes zu „+ to outside“ | Sicherheits-Überläufe, auf denen nichts fließt, werden nicht gezeichnet. Ein Sicherheits-Splitter / eine Junction, die nur durchreicht (1 rein, 1 raus, Reserve leer), wird **gar nicht gezeichnet**: ein durchgehender Belt von der Quelle direkt in die Maschine (kein lila Stummel mehr). Sobald auf der Reserve etwas fließt, erscheinen Teil und Belt wieder. |
+| Rücklauf-Wasser / Merger vor dem Verbraucher | Der Merger / die Junction direkt vor dem ersten Verbraucher ist gedreht: raus nach unten in die Maschine, die Leitung kommt auf der Seite rein, von der sie kommt (keine Schleife mehr wie bei Alclad oben). |
 | Wasser / Pipes ineffizient (Alclad) | Ein Nebenprodukt weiter unten (z. B. Wasser aus der Aluminum-Scrap-Raffinerie) wird **direkt vor dem ersten Verbraucher** eingespeist, nicht unten an der Quelle. Hauptleitung bleibt kurz. Nur-von-außen-Versorgung, die passt = **eine** Pipe mit abzweigenden Junctions. |
 | Lay belts again / Splitter-Richtung | Splitter-Reihen starten dort, wo die Leitung reinkommt: ein Splitter nimmt sie **von oben**, versorgt seine Maschine und verteilt **nach links und rechts** (gedrehte Splitter). Kein Umweg mehr. Maschinen bleiben beim Neu-Verlegen an ihrem Platz. |
 | Maschinen direkt übereinander | Im Logistics-Mode nicht mehr möglich (mind. eine freie kleine Reihe), nebeneinander geht. |
@@ -26,8 +27,9 @@ Branch: `logistics` (nicht gepusht, nicht in `main`). Starten wie immer, dann **
    Dann in der kaputten Factory „Lay belts again“ → sauber neu verlegt, Maschinen bleiben stehen.
 2. **AI Expansion Server** per Auto setup in einer Logistics-Factory → kein Freeze, Hinweis „at most 120 machines …“,
    Factory bleibt Simple. Danach Simple → Logistics klicken → rote Meldung, nichts friert.
-3. **Alclad Aluminum Sheet** per Auto setup → Wasser: Extraktor geht direkt zur Alumina-Raffinerie, das Rückwasser
-   von unten kommt an einer Junction davor rein. Splitter über der Foundry haben den lila Reserve-Stummel.
+3. **Alclad Aluminum Sheet** per Auto setup → Wasser: Extraktor kommt von rechts in die gedrehte Junction und geht
+   direkt nach unten in die Alumina-Raffinerie, das Rückwasser kommt von oben rein. Über der Foundry und der
+   Aluminum-Scrap-Raffinerie keine einzelnen Splitter / Junctions mehr, kein lila irgendwo.
 4. **Iron Ingot 150/min** (5 Smelter) → Leitung kommt mittig von oben, fächert nach links/rechts auf, alles 100 %.
 5. **Belt-Routing**: herumzoomen, Belts dürfen nirgends durch Maschinen / Splitter laufen. Hover über einen Belt
    oder Splitter → nur zugehörige Belts hell.
@@ -45,7 +47,8 @@ Branch: `logistics` (nicht gepusht, nicht in `main`). Starten wie immer, dann **
   React-Flow-Messungen). Deshalb das 120er-Limit. Echte Lösung später: nur Sichtbares rendern / weniger DOM pro
   Maschine.
 - Sicherheits-Überläufe für Nebenprodukt-Leitungen bleiben nötig (ohne sie stehen Ketten mit Rückführung auf 0 %,
-  wie im Spiel). Sie sind nur unsichtbar, solange nichts fließt.
+  wie im Spiel). Sie sind nur unsichtbar, solange nichts fließt. Ein unsichtbares Teil belegt trotzdem seine kleine
+  Zelle: dort etwas abzulegen gibt „There is already something at this place“.
 - `PlanSessionTest` (nicht Logistics) schlägt zwischen 23 und 24 Uhr im Winter fehl („Kept until“-Datum einen Tag
   zu spät wegen Sommerzeit in 180 Tagen) – kleiner Bug auf `main`.
 

@@ -1176,13 +1176,26 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
             }
             if (factory.isLogisticsMode()) {
                 LogisticsSimulation.Result result = factory.getLogistics().getResult();
+                // a safety splitter / junction that only passes things on (one belt in, one out, its reserve to the
+                // port idle) is not drawn: one belt from where it comes from straight into the machine
+                Map<Integer, Belt> passIn = passThrough(factory, result);
                 for (Part part : factory.getLogistics().getParts()) {
-                    parts.add(partNode(i, part, result));
+                    if (!passIn.containsKey(part.getId())) {
+                        parts.add(partNode(i, part, result));
+                    }
                 }
                 for (Belt belt : factory.getLogistics().getBelts()) {
-                    if (!idleOverflow(factory, belt, result)) {
-                        edges.add(beltEdge(i, belt, result));
+                    if (idleOverflow(factory, belt, result)) {
+                        continue;
                     }
+                    if (belt.to().kind() == End.Kind.PART && passIn.containsKey(belt.to().id())) {
+                        continue;  // drawn as part of the belt behind the hidden part
+                    }
+                    End from = belt.from();
+                    for (int guard = 0; guard < 1000 && from.kind() == End.Kind.PART && passIn.containsKey(from.id()); guard++) {
+                        from = passIn.get(from.id()).from();
+                    }
+                    edges.add(beltEdge(i, from == belt.from() ? belt : new Belt(belt.id(), from, belt.to(), belt.tier(), belt.limit()), result));
                 }
             } else {
                 for (Connection c : factory.getConnections()) {
@@ -1235,6 +1248,33 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
                 power == 0 ? "" : (power > 0 ? "+" : "") + Format.power(power), imports, exports,
                 state.isFactorySelected() && Integer.valueOf(index).equals(state.getSelectedFactoryIndex()),
                 factory.isLogisticsMode());
+    }
+
+    // parts that only pass on (exactly one belt in, one drawn belt out, the rest idle safety overflows): part id ->
+    // its incoming belt
+    private static Map<Integer, Belt> passThrough(Factory factory, LogisticsSimulation.Result result) {
+        Map<Integer, Belt> pass = new java.util.HashMap<>();
+        for (Part part : factory.getLogistics().getParts()) {
+            List<Belt> in = new ArrayList<>();
+            int out = 0;
+            int idle = 0;
+            for (Belt b : factory.getLogistics().getBelts()) {
+                if (b.to().kind() == End.Kind.PART && b.to().id() == part.getId()) {
+                    in.add(b);
+                }
+                if (b.from().kind() == End.Kind.PART && b.from().id() == part.getId()) {
+                    if (idleOverflow(factory, b, result)) {
+                        idle++;
+                    } else {
+                        out++;
+                    }
+                }
+            }
+            if (in.size() == 1 && out == 1 && idle > 0) {
+                pass.put(part.getId(), in.getFirst());
+            }
+        }
+        return pass;
     }
 
     // a safety overflow to the output port where nothing flows (the builder adds them to byproduct lines): not

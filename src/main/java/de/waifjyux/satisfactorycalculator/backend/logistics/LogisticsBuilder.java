@@ -435,17 +435,34 @@ public final class LogisticsBuilder {
             double y = c.originY() + (s.row() + 1.0) * LogisticsGrid.ROW_PITCH;  // top sub row of the free rows below (port: the top row)
             double x = s.x();
             int firstTarget = targets.isEmpty() ? Integer.MAX_VALUE : targets.getFirst().row();
+            String lineSide = "L";
+            String sourceSide = "T";
+            Part part;
             if (firstTarget != Integer.MAX_VALUE && s.row() >= firstTarget) {
                 // a source in the row of the consumers or below (e.g. water a refinery further down gives back): it is
-                // merged right before the first consumer, so the line does not go down to it and back up again
+                // merged right before the first consumer, so the line does not go down to it and back up again. The
+                // merger is turned (flow top -> bottom): out at the bottom towards the consumer, the line comes in on
+                // the side it comes from (merger: L = top, T = right, B = left; junction: L = top, T = right)
                 y = c.originY() + Math.max(0, firstTarget) * (double) LogisticsGrid.ROW_PITCH;
                 x = targets.getFirst().x();
+                part = place(c.factory(), c.lx(), merger, x, y, c.used(), c.machineCells());
+                part.setRotation(1);
+                boolean lineFromRight = !Double.isNaN(entryX) && entryX > part.getX() + 1;
+                boolean lineFromLeft = !Double.isNaN(entryX) && entryX < part.getX() - 1;
+                if (merger == PartType.MERGER) {
+                    lineSide = lineFromRight ? "T" : lineFromLeft ? "B" : "L";
+                    sourceSide = lineSide.equals("L") ? (s.x() < part.getX() ? "B" : "T") : "L";
+                } else {
+                    lineSide = lineFromRight ? "T" : "L";
+                    sourceSide = lineSide.equals("T") ? "L" : "T";
+                }
+            } else {
+                part = place(c.factory(), c.lx(), merger, x, y, c.used(), c.machineCells());
             }
-            Part part = place(c.factory(), c.lx(), merger, x, y, c.used(), c.machineCells());
             entryX = part.getX();
-            belt(c.lx(), line, End.part(part.getId(), "L"), res, sent, limit);
+            belt(c.lx(), line, End.part(part.getId(), lineSide), res, sent, limit);
             limit = null;
-            belt(c.lx(), s.end(), End.part(part.getId(), "T"), res, s.rate(), portLimit(s));
+            belt(c.lx(), s.end(), End.part(part.getId(), sourceSide), res, s.rate(), portLimit(s));
             sent += s.rate();
             line = End.part(part.getId(), "R");
         }
