@@ -111,6 +111,7 @@ type ModelEdge = {
     id: string; kind: 'belt' | 'link' | 'feed' | 'collect' | 'lbelt'; from: string; to: string; resource: string; name: string; icon: string; label: string; fluid: boolean;
     transport: TransportRow[]; selected: boolean; problem: boolean; color: string | null;
     fromHandle: string | null; toHandle: string | null; tier: string | null; load: string | null;  // logistics belts
+    route?: [number, number][] | null;  // logistics belts: corners from the server router (between the two connector stubs)
 };
 type PaletteEntry = { type: string; name: string; category: string };
 // Plan together: somebody else changed this node just now (key = unique per change)
@@ -794,6 +795,38 @@ const edgeTypes = { belt: BeltEdge, link: LinkEdge, lbelt: LogisticsBeltEdge };
 // logistics mode: the routes of all belts (lx-router.ts), edge id -> corners; missing = simple step path
 const LxRoutesContext = createContext<Map<string, Point[]>>(new Map());
 
+// A server route (corners from the node in front of the source connector to the node in front of the target) with
+// the measured connectors added: only when each connector is right behind its end node, on one line with it
+// (connectors are measured, a few px off is snapped); null = the drawing moved (e.g. dragged), route it here
+function fitsRoute(route: [number, number][], a: { x: number; y: number; side: Side }, b: { x: number; y: number; side: Side }): Point[] | null {
+    if (route.length < 2) {
+        return null;
+    }
+    const pts: Point[] = route.map((p) => [p[0], p[1]] as Point);
+    const attach = (end: Point, next: Point | undefined, h: { x: number; y: number; side: Side }): boolean => {
+        const vertical = h.side === 'top' || h.side === 'bottom';
+        const along = vertical ? Math.abs(h.y - end[1]) : Math.abs(h.x - end[0]);
+        const across = vertical ? Math.abs(h.x - end[0]) : Math.abs(h.y - end[1]);
+        if (along > 40 || across > 4) {
+            return false;
+        }
+        if (across > 0.5) {
+            // move the end (and the corner after it, if that piece runs the same way) onto the connector's line
+            const k = vertical ? 0 : 1;
+            const old = end[k];
+            end[k] = vertical ? h.x : h.y;
+            if (next && Math.abs(next[k] - old) < 0.5) {
+                next[k] = end[k];
+            }
+        }
+        return true;
+    };
+    if (!attach(pts[0], pts.length > 2 ? pts[1] : undefined, a) || !attach(pts[pts.length - 1], pts.length > 2 ? pts[pts.length - 2] : undefined, b)) {
+        return null;
+    }
+    return [[a.x, a.y], ...pts, [b.x, b.y]];
+}
+
 // ---------- Model -> React Flow ----------
 
 function toNodes(model: Model): FlowNode[] {
@@ -1099,16 +1132,27 @@ function Graph({ model, events }: { model: Model; events: Events }) {
             return { x: snap(abs.x + hb.x + hb.width / 2), y: snap(abs.y + hb.y + hb.height / 2), side: hb.position as Side };
         };
         const requests: RouteRequest[] = [];
+        // routes from the server (the same router turned the splitters / mergers): taken as they are when they still
+        // start / end in front of the connectors as drawn now (while a part is dragged they do not: routed here)
+        const fixed: [string, string, Point[]][] = [];
         for (const e of belts) {
             const a = point(e.from, e.fromHandle, true);
             const b = point(e.to, e.toHandle, false);
-            if (a && b) {
-                requests.push({ id: e.id, group: e.from.split(':')[1], sx: a.x, sy: a.y, sSide: a.side, tx: b.x, ty: b.y, tSide: b.side });
+            if (!a || !b) {
+                continue;
+            }
+            const group = e.from.split(':')[1];
+            const route = e.route ? fitsRoute(e.route, a, b) : null;
+            if (route) {
+                fixed.push([e.id, group, route]);
+            } else {
+                requests.push({ id: e.id, group, sx: a.x, sy: a.y, sSide: a.side, tx: b.x, ty: b.y, tSide: b.side });
             }
         }
         const key = requests.map((r) => `${r.id}:${Math.round(r.sx)},${Math.round(r.sy)},${Math.round(r.tx)},${Math.round(r.ty)}`).join('|')
+            + '#' + fixed.map(([id, , pts]) => id + ':' + pts.map((p) => p.join(',')).join(' ')).join('|')
             + '#' + [...obstacles.values()].flat().map((o) => `${Math.round(o.x)},${Math.round(o.y)},${Math.round(o.w)},${Math.round(o.h)}`).join('|');
-        return { requests, obstacles, key, big: belts.length > 60 };
+        return { requests, obstacles, fixed, key, big: belts.length > 60 };
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [model, nodes, nodeLookup]);
     const [lxRoutes, setLxRoutes] = useState<Map<string, Point[]>>(() => new Map());
@@ -1132,7 +1176,7 @@ function Graph({ model, events }: { model: Model; events: Events }) {
             };
             const worker = getRouterWorker();
             if (!worker) {
-                const routes = routeBelts(routeInput.requests, routeInput.obstacles);
+                const routes = routeBelts(routeInput.requests, routeInput.obstacles, routeInput.fixed);
                 publish(routes, lastRouteStats());
                 return;
             }
@@ -1147,10 +1191,10 @@ function Graph({ model, events }: { model: Model; events: Events }) {
                 // the worker could not start (e.g. blocked): route here from now on
                 routerWorker = null;
                 if (id === routeJob) {
-                    publish(routeBelts(routeInput.requests, routeInput.obstacles), lastRouteStats());
+                    publish(routeBelts(routeInput.requests, routeInput.obstacles, routeInput.fixed), lastRouteStats());
                 }
             };
-            worker.postMessage({ id, requests: routeInput.requests, obstacles: [...routeInput.obstacles] });
+            worker.postMessage({ id, requests: routeInput.requests, obstacles: [...routeInput.obstacles], fixed: routeInput.fixed });
         }, routeInput.big ? 150 : 0);
         return () => clearTimeout(timer);
     }, [routeInput]);

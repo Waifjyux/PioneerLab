@@ -35,6 +35,8 @@ import de.waifjyux.satisfactorycalculator.backend.logistics.LogisticsBuilder;
 import de.waifjyux.satisfactorycalculator.backend.logistics.LogisticsEditor;
 import de.waifjyux.satisfactorycalculator.backend.logistics.LogisticsGrid;
 import de.waifjyux.satisfactorycalculator.backend.logistics.LogisticsSimulation;
+import de.waifjyux.satisfactorycalculator.backend.logistics.LogisticsRouter;
+import de.waifjyux.satisfactorycalculator.backend.logistics.LogisticsRoutes;
 import de.waifjyux.satisfactorycalculator.backend.logistics.Part;
 import de.waifjyux.satisfactorycalculator.backend.logistics.PartType;
 
@@ -1111,26 +1113,22 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
             }
             if (factory.isLogisticsMode()) {
                 LogisticsSimulation.Result result = factory.getLogistics().getResult();
-                // a safety splitter / junction that only passes things on (one belt in, one out, its reserve to the
-                // port idle) is not drawn: one belt from where it comes from straight into the machine
-                Map<Integer, Belt> passIn = passThrough(factory, result);
+                // what is drawn: idle safety overflows and parts that only pass on are left out (LogisticsRoutes),
+                // the belts between machines / parts are routed here (the same router turned the parts)
+                LogisticsRoutes.Drawing drawing = LogisticsRoutes.drawing(factory.getLogistics(), result, r -> shownOutput(factory, r));
+                Map<Integer, LogisticsRouter.Route> routes = routes(i, factory, settings, drawing);
                 for (Part part : factory.getLogistics().getParts()) {
-                    if (!passIn.containsKey(part.getId())) {
+                    if (!drawing.hiddenParts().contains(part.getId())) {
                         parts.add(partNode(i, part, result));
                     }
                 }
-                for (Belt belt : factory.getLogistics().getBelts()) {
-                    if (idleOverflow(factory, belt, result)) {
-                        continue;
-                    }
-                    if (belt.to().kind() == End.Kind.PART && passIn.containsKey(belt.to().id())) {
-                        continue;  // drawn as part of the belt behind the hidden part
-                    }
-                    End from = belt.from();
-                    for (int guard = 0; guard < 1000 && from.kind() == End.Kind.PART && passIn.containsKey(from.id()); guard++) {
-                        from = passIn.get(from.id()).from();
-                    }
-                    edges.add(beltEdge(i, from == belt.from() ? belt : new Belt(belt.id(), from, belt.to(), belt.tier(), belt.limit()), result));
+                List<Belt> belts = factory.getLogistics().getBelts();
+                for (LogisticsRoutes.Drawn d : drawing.belts()) {
+                    Belt belt = belts.get(d.to());
+                    Belt drawn = d.from() == d.to() ? belt
+                            : new Belt(belt.id(), belts.get(d.from()).from(), belt.to(), belt.tier(), belt.limit());
+                    LogisticsRouter.Route route = routes.get(belt.id());
+                    edges.add(beltEdge(i, drawn, result, route == null ? null : route.points()));
                 }
             } else {
                 for (Connection c : factory.getConnections()) {
@@ -1185,42 +1183,24 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
                 factory.isLogisticsMode());
     }
 
-    // parts that only pass on (exactly one belt in, one drawn belt out, the rest idle safety overflows): part id ->
-    // its incoming belt
-    private static Map<Integer, Belt> passThrough(Factory factory, LogisticsSimulation.Result result) {
-        Map<Integer, Belt> pass = new java.util.HashMap<>();
-        for (Part part : factory.getLogistics().getParts()) {
-            List<Belt> in = new ArrayList<>();
-            int out = 0;
-            int idle = 0;
-            for (Belt b : factory.getLogistics().getBelts()) {
-                if (b.to().kind() == End.Kind.PART && b.to().id() == part.getId()) {
-                    in.add(b);
-                }
-                if (b.from().kind() == End.Kind.PART && b.from().id() == part.getId()) {
-                    if (idleOverflow(factory, b, result)) {
-                        idle++;
-                    } else {
-                        out++;
-                    }
-                }
-            }
-            if (in.size() == 1 && out == 1 && idle > 0) {
-                pass.put(part.getId(), in.getFirst());
-            }
-        }
-        return pass;
-    }
-
     // a safety overflow to the output port where nothing flows (the builder adds them to byproduct lines): not
     // drawn, it would only be a long empty belt down to the port; it shows up once something flows on it
     private static boolean idleOverflow(Factory factory, Belt belt, LogisticsSimulation.Result result) {
-        if (belt.to().kind() != End.Kind.PORT || belt.from().kind() != End.Kind.PART || result == null) {
-            return false;
+        return LogisticsRoutes.idleOverflow(belt, result, r -> shownOutput(factory, r));
+    }
+
+    // routes of the logistics belts of a factory, kept while nothing they depend on changed (selection, hover, ...)
+    private final Map<Integer, Map.Entry<String, Map<Integer, LogisticsRouter.Route>>> routeCache = new java.util.HashMap<>();
+
+    private Map<Integer, LogisticsRouter.Route> routes(int index, Factory factory, GameSettings settings, LogisticsRoutes.Drawing drawing) {
+        String key = LogisticsRoutes.key(factory, settings, drawing);
+        Map.Entry<String, Map<Integer, LogisticsRouter.Route>> cached = routeCache.get(index);
+        if (cached != null && cached.getKey().equals(key)) {
+            return cached.getValue();
         }
-        LogisticsSimulation.BeltFlow f = result.belts().get(belt.id());
-        Resource r = LogisticsGrid.resource(belt.to().handle());
-        return f != null && f.flow() < 0.01f && r != null && !shownOutput(factory, r);
+        Map<Integer, LogisticsRouter.Route> routes = LogisticsRoutes.route(factory, settings, drawing, 400);
+        routeCache.put(index, Map.entry(key, routes));
+        return routes;
     }
 
     // logistics mode: the output port shows a chip for a resource only when something really goes out
@@ -1242,7 +1222,7 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
                 l.resource().name(), l.resource().getDisplayName(), Icons.url(l.resource()),
                 Format.perMinute(l.resource(), l.amountPerMinute()), l.resource().isFluid(),
                 transport(l.resource(), l.amountPerMinute()), l.equals(state.getSelectedLink()), over,
-                Icons.pipeColor(l.resource()), null, null, null, null);
+                Icons.pipeColor(l.resource()), null, null, null, null, null);
     }
 
     private FactoryGraph.MachineNode node(int index, Factory factory, FactoryMachine machine, GameSettings settings) {
@@ -1443,7 +1423,7 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
         };
     }
 
-    private FactoryGraph.Edge beltEdge(int factory, Belt belt, LogisticsSimulation.Result result) {
+    private FactoryGraph.Edge beltEdge(int factory, Belt belt, LogisticsSimulation.Result result, List<double[]> route) {
         LogisticsSimulation.BeltFlow f = result == null ? null : result.belts().get(belt.id());
         Resource r = f == null ? null : f.resource();
         float flow = f == null ? 0 : f.flow();
@@ -1460,7 +1440,7 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
                 belt.to().kind() == End.Kind.PORT && LogisticsGrid.resource(belt.to().handle()) != null
                         && !shownOutput(state.getSave().getFactories().get(factory), LogisticsGrid.resource(belt.to().handle()))
                         ? "fcollect:" + End.ANY : handle(belt.to(), false),
-                belt.tier().getShortName(), Format.number(load * 100) + " %");
+                belt.tier().getShortName(), Format.number(load * 100) + " %", route);
     }
 
     private static String endNode(int factory, End end) {
@@ -1519,7 +1499,7 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
                 c.resource().name(), c.resource().getDisplayName(), Icons.url(c.resource()),
                 Format.perMinute(c.resource(), c.amountPerMinute()), c.resource().isFluid(),
                 transport(c.resource(), c.amountPerMinute()), selected, mismatch, Icons.pipeColor(c.resource()),
-                null, null, null, null);
+                null, null, null, null, null);
     }
 
     // belts / pipes needed for an amount, per tier

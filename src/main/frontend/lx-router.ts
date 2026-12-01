@@ -29,20 +29,27 @@ function out(side: Side): Point {
 
 const failures: string[] = [];
 
-export function routeBelts(requests: RouteRequest[], obstacles: Map<string, Rect[]>): Map<string, Point[]> {
+// fixed: routes that are already known (from the server router: id, group, corners); taken as they are, the requests
+// are routed around them (in practice the belts to / from the factory ports)
+export function routeBelts(requests: RouteRequest[], obstacles: Map<string, Rect[]>, fixed: [string, string, Point[]][] = []): Map<string, Point[]> {
     failures.length = 0;
     const routes = new Map<string, Point[]>();
     const start = performance.now();
     const groups = new Map<string, RouteRequest[]>();
     requests.forEach((r) => groups.set(r.group, [...(groups.get(r.group) ?? []), r]));
+    const fixedOf = new Map<string, Point[][]>();
+    for (const [id, group, pts] of fixed) {
+        routes.set(id, pts);
+        fixedOf.set(group, [...(fixedOf.get(group) ?? []), pts]);
+    }
     for (const [group, list] of groups) {
         if (performance.now() - start > MAX_MS) {
             break;
         }
-        routeGroup(list, obstacles.get(group) ?? [], routes, start);
+        routeGroup(list, obstacles.get(group) ?? [], routes, start, fixedOf.get(group) ?? []);
     }
     // for the browser checks: how long it took and how many belts got a route (the page puts it on window)
-    stats = { ms: Math.round(performance.now() - start), routed: routes.size, total: requests.length, failures: [...failures] };
+    stats = { ms: Math.round(performance.now() - start), routed: routes.size, total: requests.length + fixed.length, failures: [...failures] };
     return routes;
 }
 
@@ -53,7 +60,7 @@ export function lastRouteStats(): RouteStats {
     return stats;
 }
 
-function routeGroup(list: RouteRequest[], rects: Rect[], routes: Map<string, Point[]>, started: number) {
+function routeGroup(list: RouteRequest[], rects: Rect[], routes: Map<string, Point[]>, started: number, fixed: Point[][]) {
     const blocked = rects.map((r) => ({ x1: r.x - MARGIN, y1: r.y - MARGIN, x2: r.x + r.w + MARGIN, y2: r.y + r.h + MARGIN }));
     const stubs = list.map((r) => {
         const a = out(r.sSide);
@@ -68,6 +75,7 @@ function routeGroup(list: RouteRequest[], rects: Rect[], routes: Map<string, Poi
         minX = Math.min(minX, x); minY = Math.min(minY, y); maxX = Math.max(maxX, x); maxY = Math.max(maxY, y);
     };
     stubs.forEach((s) => { grow(s.s1[0], s.s1[1]); grow(s.t1[0], s.t1[1]); });
+    fixed.forEach((pts) => pts.forEach((p) => grow(p[0], p[1])));
     blocked.forEach((b) => { grow(b.x1, b.y1); grow(b.x2, b.y2); });
     minX -= 3 * G; minY -= 3 * G; maxX += 3 * G; maxY += 3 * G;
     const exactX = stubs.flatMap((s) => [s.s1[0], s.t1[0]]);
@@ -152,6 +160,12 @@ function routeGroup(list: RouteRequest[], rects: Rect[], routes: Map<string, Poi
             pts = [from, knee, to];
         }
         routes.set(s.r.id, pts);
+        for (let k = 0; k + 1 < pts.length; k++) {
+            mark(pts[k], pts[k + 1]);
+        }
+    }
+    // the routes from the server are on the grid already: their lanes are taken
+    for (const pts of fixed) {
         for (let k = 0; k + 1 < pts.length; k++) {
             mark(pts[k], pts[k + 1]);
         }

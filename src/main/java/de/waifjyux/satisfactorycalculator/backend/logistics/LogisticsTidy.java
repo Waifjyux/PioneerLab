@@ -36,6 +36,8 @@ final class LogisticsTidy {
     // a guard only: normally every round finishes long before (the result must not depend on how busy the server is)
     private static final long MAX_NANOS = 2_000_000_000L;
 
+    static boolean REFINE = true;  // off only in the quality test (before / after)
+
     private LogisticsTidy() {
     }
 
@@ -135,6 +137,225 @@ final class LogisticsTidy {
                     }
                 }
             }
+            // not above the logistics limit of the app (such factories stay simple there, only the tests build them)
+            int machines = factory.getMachines().stream().mapToInt(FactoryMachine::getQuantity).sum();
+            if (REFINE && machines <= de.waifjyux.satisfactorycalculator.backend.ui.SaveLimits.MAX_LOGISTICS_MACHINES) {
+                refine(deadline);
+            }
+        }
+
+        // ---------- Turned by the real routes (user 2026-12-01: "the rotation of splitters and mergers is fucked") ----------
+        // The estimate above only knows straight L shapes; here every part is tried again with the belts really routed
+        // (LogisticsRouter, the same routes the page draws): all belts of the factory are laid, then per part the best
+        // directions / sides (the estimate picks the candidates) are found by taking its belts off and laying them
+        // again for each candidate with everything else in place. A belt that would have to break a rule (on top of
+        // another one, a corner on another belt, through a box) costs a lot, so parts turn to where their belts fit.
+        private static final int CANDIDATES = 6;
+        private static final int PAIR_CANDIDATES = 3;
+        private static final double PRESSURE = 4;
+
+        void refine(long deadline) {
+            LogisticsSimulation.Result result = LogisticsSimulation.run(factory, settings);
+            LogisticsRoutes.Drawing drawing = LogisticsRoutes.drawing(lx, result, LogisticsRoutes.shownFromFlow(lx, result));
+            LogisticsRoutes.Input input = new LogisticsRoutes.Input(factory, settings, drawing);
+            if (input.requests.isEmpty()) {
+                return;
+            }
+            LogisticsRouter.Session session = new LogisticsRouter.Session(
+                    LogisticsRouter.grid(input.boxes, input.reserved, input.requests), input.requests);
+            session.negotiate(Math.min(deadline, System.nanoTime() + 600_000_000L));
+            // requests at each part
+            Map<Integer, List<Integer>> requestsOf = new HashMap<>();
+            for (int r = 0; r < input.requests.size(); r++) {
+                LogisticsRoutes.Drawn d = drawing.belts().get(input.drawnIndex.get(r));
+                End a = lx.getBelts().get(d.from()).from();
+                End b = lx.getBelts().get(d.to()).to();
+                for (End e : new End[]{a, b}) {
+                    if (e.kind() == End.Kind.PART && input.parts.containsKey(e.id())) {
+                        List<Integer> list = requestsOf.computeIfAbsent(e.id(), k -> new ArrayList<>());
+                        if (!list.contains(r)) {
+                            list.add(r);
+                        }
+                    }
+                }
+            }
+            for (int round = 0; round < 4; round++) {
+                // worst parts first; a part whose belts all run straight / with at most two corners and keep every
+                // rule is left as it is. Rounds 0 / 2: each part alone, rounds 1 / 3: with each part it is wired to
+                // (two parts next to each other often only fit when both turn)
+                List<Part> todo = bad(requestsOf, session, input);
+                boolean changed = false;
+                for (Part p : todo) {
+                    if (System.nanoTime() > deadline) {
+                        return;
+                    }
+                    if (round % 2 == 0) {
+                        changed |= refineGroup(List.of(p), CANDIDATES, session, input, requestsOf);
+                        continue;
+                    }
+                    for (Part q : neighbours(p, input)) {
+                        if (System.nanoTime() > deadline) {
+                            return;
+                        }
+                        changed |= refineGroup(List.of(p, q), PAIR_CANDIDATES, session, input, requestsOf);
+                    }
+                }
+                if (!changed && round > 0) {
+                    return;
+                }
+            }
+        }
+
+        // parts whose belts are not ideal yet, worst first
+        List<Part> bad(Map<Integer, List<Integer>> requestsOf, LogisticsRouter.Session session, LogisticsRoutes.Input input) {
+            List<Part> todo = new ArrayList<>();
+            Map<Integer, Double> bad = new HashMap<>();
+            for (Part p : lx.getParts()) {
+                List<Integer> reqs = requestsOf.get(p.getId());
+                if (reqs == null || !input.parts.containsKey(p.getId())) {
+                    continue;
+                }
+                double sum = 0;
+                boolean dirty = false;
+                for (int r : reqs) {
+                    LogisticsRouter.Path path = session.paths[r];
+                    sum += LogisticsRouter.excess(session.requests[r], path);
+                    dirty |= path == null || !path.clean() || LogisticsRouter.conflicts(session.grid, path);
+                }
+                if (dirty || sum > 2 * LogisticsRouter.BEND + 1) {
+                    todo.add(p);
+                    bad.put(p.getId(), sum + (dirty ? 10_000 : 0));
+                }
+            }
+            todo.sort(java.util.Comparator.comparingDouble(p -> -bad.get(p.getId())));
+            return todo;
+        }
+
+        // drawn parts wired to this one
+        List<Part> neighbours(Part p, LogisticsRoutes.Input input) {
+            List<Part> list = new ArrayList<>();
+            for (int i : beltsOf.getOrDefault(p.getId(), List.of())) {
+                Belt b = lx.getBelts().get(i);
+                for (End e : new End[]{b.from(), b.to()}) {
+                    // only parts close by: far apart, turning one does not change the other one's way
+                    Part q = e.kind() == End.Kind.PART ? input.parts.get(e.id()) : null;
+                    if (q != null && q != p && !list.contains(q) && Math.abs(q.getX() - p.getX()) <= 2.5 * SUB_WIDTH
+                            && Math.abs(q.getY() - p.getY()) <= 2.5 * SUB_HEIGHT) {
+                        list.add(q);
+                    }
+                }
+            }
+            return list;
+        }
+
+        record Option(int rotation, List<Belt> belts, double estimate) {
+        }
+
+        // the k best directions / sides of a part by the estimate (others as they are), the current one first
+        List<Option> options(Part p, int k) {
+            List<Integer> mine = beltsOf.getOrDefault(p.getId(), List.of());
+            int r0 = p.getRotation();
+            List<Belt> before = new ArrayList<>();
+            mine.forEach(i -> before.add(lx.getBelts().get(i)));
+            List<Option> all = new ArrayList<>();
+            for (List<Belt> a : assignments(p, mine)) {
+                for (int r = 0; r < 4; r++) {
+                    p.setRotation(r);
+                    apply(mine, a, p.getId());
+                    if (r != r0 || !sameSides(mine, before, p.getId())) {
+                        all.add(new Option(r, a, cost(mine)));
+                    }
+                }
+            }
+            p.setRotation(r0);
+            apply(mine, before, p.getId());
+            all.sort(java.util.Comparator.comparingDouble(Option::estimate));
+            List<Option> result = new ArrayList<>(all.subList(0, Math.min(k - 1, all.size())));
+            result.addFirst(new Option(r0, before, 0));
+            return result;
+        }
+
+        boolean sameSides(List<Integer> mine, List<Belt> other, int part) {
+            for (int k = 0; k < mine.size(); k++) {
+                if (!side(lx.getBelts().get(mine.get(k)), part).equals(side(other.get(k), part))) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        // the best combination of directions / sides of a few parts together, by their belts really routed
+        boolean refineGroup(List<Part> group, int k, LogisticsRouter.Session session, LogisticsRoutes.Input input,
+                            Map<Integer, List<Integer>> requestsOf) {
+            List<List<Option>> opts = new ArrayList<>();
+            List<Integer> reqs = new ArrayList<>();
+            List<Integer> belts = new ArrayList<>();
+            for (Part p : group) {
+                opts.add(options(p, k));
+                requestsOf.getOrDefault(p.getId(), List.of()).stream().filter(r -> !reqs.contains(r)).forEach(reqs::add);
+                beltsOf.getOrDefault(p.getId(), List.of()).stream().filter(b -> !belts.contains(b)).forEach(belts::add);
+            }
+            int[] index = new int[group.size()];
+            int[] bestIndex = null;
+            double best = Double.MAX_VALUE;
+            LogisticsRouter.Path[] keep = new LogisticsRouter.Path[reqs.size()];
+            LogisticsRouter.Request[] keepReq = new LogisticsRouter.Request[reqs.size()];
+            while (true) {
+                int changedParts = 0;
+                for (int g = 0; g < group.size(); g++) {
+                    Option o = opts.get(g).get(index[g]);
+                    group.get(g).setRotation(o.rotation());
+                    apply(beltsOf.getOrDefault(group.get(g).getId(), List.of()), o.belts(), group.get(g).getId());
+                    changedParts += index[g] == 0 ? 0 : 1;
+                }
+                reqs.forEach(session::remove);
+                for (int r : reqs) {
+                    session.requests[r] = input.request(input.drawnIndex.get(r));
+                }
+                double total = TURN * changedParts;
+                // longer belts first: they have more ways, the short ones fill in around them afterwards
+                List<Integer> order = new ArrayList<>(reqs);
+                order.sort(java.util.Comparator.comparingInt(r -> -LogisticsRouter.span(session.requests[r])));
+                for (int r : order) {
+                    total += session.reroute(r, PRESSURE, true);
+                }
+                // belts to / from a port are not routed: their estimate
+                for (int i : belts) {
+                    Belt b = lx.getBelts().get(i);
+                    if (b.from().kind() == End.Kind.PORT || b.to().kind() == End.Kind.PORT) {
+                        total += (b.to().kind() == End.Kind.PORT && b.from().kind() == End.Kind.PART ? 0.25 : 1) * beltCost(b);
+                    }
+                }
+                if (total < best - 0.01) {
+                    best = total;
+                    bestIndex = index.clone();
+                    for (int r = 0; r < reqs.size(); r++) {
+                        keep[r] = session.paths[reqs.get(r)];
+                        keepReq[r] = session.requests[reqs.get(r)];
+                    }
+                }
+                // next combination
+                int g = 0;
+                while (g < group.size() && ++index[g] == opts.get(g).size()) {
+                    index[g] = 0;
+                    g++;
+                }
+                if (g == group.size()) {
+                    break;
+                }
+            }
+            boolean changed = false;
+            for (int g = 0; g < group.size(); g++) {
+                Option o = opts.get(g).get(bestIndex[g]);
+                group.get(g).setRotation(o.rotation());
+                apply(beltsOf.getOrDefault(group.get(g).getId(), List.of()), o.belts(), group.get(g).getId());
+                changed |= bestIndex[g] != 0;
+            }
+            for (int r = 0; r < reqs.size(); r++) {
+                session.requests[reqs.get(r)] = keepReq[r];
+                session.put(reqs.get(r), keep[r]);
+            }
+            return changed;
         }
 
         // the best directions / sides of two parts together (places stay)
