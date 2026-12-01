@@ -464,11 +464,10 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
 
         // logistics mode: every machine on its own, belts as manifolds (a plan with too many machines stays simple)
         if (factory.isLogisticsMode()) {
-            int max = de.waifjyux.satisfactorycalculator.backend.ui.SaveLimits.MAX_LOGISTICS_QUANTITY;
-            if (factory.getMachines().stream().anyMatch(m -> m.getQuantity() > max)) {
+            String tooBig = de.waifjyux.satisfactorycalculator.backend.ui.SaveLimits.logisticsProblem(factory);
+            if (tooBig != null) {
                 LogisticsBuilder.toSimple(factory);
-                Notifications.info("This plan has more than " + max + " machines in one box, the factory stays in the "
-                        + "simple mode");
+                Notifications.info(tooBig + ". The factory stays in the simple mode.");
             } else {
                 LogisticsBuilder.toLogistics(factory, state.getSettings(), true);
             }
@@ -596,10 +595,9 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
         }
         switch (action) {
             case "logistics" -> {
-                int max = de.waifjyux.satisfactorycalculator.backend.ui.SaveLimits.MAX_LOGISTICS_QUANTITY;
-                if (factory.getMachines().stream().anyMatch(m -> m.getQuantity() > max)) {
-                    Notifications.error("The logistics mode shows every machine on its own: at most " + max
-                            + " machines in one box");
+                String tooBig = de.waifjyux.satisfactorycalculator.backend.ui.SaveLimits.logisticsProblem(factory);
+                if (tooBig != null) {
+                    Notifications.error(tooBig);
                     return;
                 }
                 LogisticsBuilder.toLogistics(factory, settings, true);
@@ -763,13 +761,15 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
 
     // the box around the machines (same as the graph shows), empty factory: its stored place with the min. size
     static Rect bounds(Factory factory) {
-        if (factory.getMachines().isEmpty()) {
+        boolean parts = factory.isLogisticsMode() && !factory.getLogistics().getParts().isEmpty();
+        if (factory.getMachines().isEmpty() && !parts) {
             return new Rect(factory.getX(), factory.getY(), MIN_FACTORY_WIDTH, MIN_FACTORY_HEIGHT);
         }
-        double minX = factory.getMachines().stream().mapToDouble(FactoryMachine::getX).min().orElse(0);
-        double minY = factory.getMachines().stream().mapToDouble(FactoryMachine::getY).min().orElse(0);
-        double maxX = factory.getMachines().stream().mapToDouble(m -> m.getX() + width(factory, m)).max().orElse(0);
-        double maxY = factory.getMachines().stream().mapToDouble(m -> m.getY() + height(factory, m)).max().orElse(0);
+        // (only splitters / mergers: the box goes around them)
+        double minX = factory.getMachines().stream().mapToDouble(FactoryMachine::getX).min().orElse(Double.MAX_VALUE);
+        double minY = factory.getMachines().stream().mapToDouble(FactoryMachine::getY).min().orElse(Double.MAX_VALUE);
+        double maxX = factory.getMachines().stream().mapToDouble(m -> m.getX() + width(factory, m)).max().orElse(-Double.MAX_VALUE);
+        double maxY = factory.getMachines().stream().mapToDouble(m -> m.getY() + height(factory, m)).max().orElse(-Double.MAX_VALUE);
         if (factory.isLogisticsMode()) {
             for (Part p : factory.getLogistics().getParts()) {
                 minX = Math.min(minX, p.getX());
@@ -785,43 +785,76 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
         return new Rect(minX, minY, Math.max(MIN_FACTORY_WIDTH, maxX - minX), Math.max(MIN_FACTORY_HEIGHT, maxY - minY));
     }
 
-    // null if no two machines share a grid cell and no two factory boxes overlap, otherwise a message for the user.
-    // Simple mode: one machine group per cell. Logistics mode: machines, splitters and mergers on the sub cells.
+    // Problems of the layout that were already there when the world was drawn the last time (e.g. a save from an
+    // older version, machines stacked before the free row rule): they do not block other changes, only problems a
+    // change creates newly are refused (before, one old problem anywhere refused every move in the whole world)
+    private java.util.Set<String> knownProblems = java.util.Set.of();
+
+    // null if the change made no new layout problem, otherwise a message for the user
     private String layoutProblem() {
+        for (Map.Entry<String, String> p : layoutProblems().entrySet()) {
+            if (!knownProblems.contains(p.getKey())) {
+                return p.getValue();
+            }
+        }
+        return null;
+    }
+
+    // every problem with a key that does not depend on positions (ids), so moving a factory keeps its old problems
+    // known. Simple mode: one machine group per cell. Logistics mode: machines, splitters and mergers on the sub
+    // cells, one free sub row above and below a machine. Factory boxes do not overlap.
+    private Map<String, String> layoutProblems() {
+        Map<String, String> problems = new java.util.LinkedHashMap<>();
         List<Factory> factories = state.getSave().getFactories();
-        java.util.Set<String> cells = new java.util.HashSet<>();
         for (int f = 0; f < factories.size(); f++) {
             Factory factory = factories.get(f);
+            Map<String, String> owner = new java.util.HashMap<>();
             if (factory.isLogisticsMode()) {
-                java.util.Set<String> sub = new java.util.HashSet<>();
                 for (FactoryMachine m : factory.getMachines()) {
                     for (String c : LogisticsGrid.subCells(m)) {
-                        if (!sub.add(c)) {
-                            return "There is already a machine at this place";
+                        String other = owner.putIfAbsent(c, "m" + m.getId());
+                        if (other != null) {
+                            problems.put("cell:" + f + ":" + other + ":m" + m.getId(), "There is already a machine at this place");
                         }
                     }
                 }
                 for (Part p : factory.getLogistics().getParts()) {
-                    if (!sub.add(LogisticsGrid.subCell(p.getX(), p.getY()))) {
-                        return "There is already something at this place";
+                    String other = owner.putIfAbsent(LogisticsGrid.subCell(p.getX(), p.getY()), "p" + p.getId());
+                    if (other != null) {
+                        problems.put("cell:" + f + ":" + other + ":p" + p.getId(), "There is already something at this place");
+                    }
+                }
+                // machines one directly on top of the other leave no room for the belts: at least one free sub row
+                for (FactoryMachine m : factory.getMachines()) {
+                    long cx = Math.round(m.getX() / SUB_WIDTH);
+                    long cy = Math.round(m.getY() / SUB_HEIGHT);
+                    for (int i = 0; i < LogisticsGrid.subColumns(m); i++) {
+                        for (long row : new long[]{cy - 1, cy + LogisticsGrid.MACHINE_ROWS}) {
+                            String other = owner.get((cx + i) + ":" + row);
+                            if (other != null && other.startsWith("m")) {
+                                problems.put("stack:" + f + ":" + other + ":m" + m.getId(),
+                                        "Leave at least one free row above and below a machine for the belts");
+                            }
+                        }
                     }
                 }
                 continue;
             }
             for (FactoryMachine m : factory.getMachines()) {
-                if (!cells.add(Math.round(m.getX() / CELL_WIDTH) + ":" + Math.round(m.getY() / CELL_HEIGHT))) {
-                    return "There is already a machine at this place";
+                String other = owner.putIfAbsent(Math.round(m.getX() / CELL_WIDTH) + ":" + Math.round(m.getY() / CELL_HEIGHT), "m" + m.getId());
+                if (other != null) {
+                    problems.put("cell:" + f + ":" + other + ":m" + m.getId(), "There is already a machine at this place");
                 }
             }
         }
         for (int i = 0; i < factories.size(); i++) {
             for (int j = i + 1; j < factories.size(); j++) {
                 if (bounds(factories.get(i)).overlaps(bounds(factories.get(j)))) {
-                    return "Factories can not overlap, keep some space between them";
+                    problems.put("boxes:" + i + ":" + j, "Factories can not overlap, keep some space between them");
                 }
             }
         }
-        return null;
+        return problems;
     }
 
     // size of a machine group on the canvas: one cell, in the logistics mode as wide as its machines (sub grid)
@@ -1125,6 +1158,7 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
 
     private void updateGraph() {
         GameSettings settings = state.getSettings();
+        knownProblems = layoutProblems().keySet();
         List<FactoryGraph.FactoryBox> boxes = new ArrayList<>();
         List<FactoryGraph.MachineNode> nodes = new ArrayList<>();
         List<FactoryGraph.Edge> edges = new ArrayList<>();
@@ -1146,7 +1180,9 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
                     parts.add(partNode(i, part, result));
                 }
                 for (Belt belt : factory.getLogistics().getBelts()) {
-                    edges.add(beltEdge(i, belt, result));
+                    if (!idleOverflow(factory, belt, result)) {
+                        edges.add(beltEdge(i, belt, result));
+                    }
                 }
             } else {
                 for (Connection c : factory.getConnections()) {
@@ -1199,6 +1235,17 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
                 power == 0 ? "" : (power > 0 ? "+" : "") + Format.power(power), imports, exports,
                 state.isFactorySelected() && Integer.valueOf(index).equals(state.getSelectedFactoryIndex()),
                 factory.isLogisticsMode());
+    }
+
+    // a safety overflow to the output port where nothing flows (the builder adds them to byproduct lines): not
+    // drawn, it would only be a long empty belt down to the port; it shows up once something flows on it
+    private static boolean idleOverflow(Factory factory, Belt belt, LogisticsSimulation.Result result) {
+        if (belt.to().kind() != End.Kind.PORT || belt.from().kind() != End.Kind.PART || result == null) {
+            return false;
+        }
+        LogisticsSimulation.BeltFlow f = result.belts().get(belt.id());
+        Resource r = LogisticsGrid.resource(belt.to().handle());
+        return f != null && f.flow() < 0.01f && r != null && !shownOutput(factory, r);
     }
 
     // logistics mode: the output port shows a chip for a resource only when something really goes out
@@ -1377,13 +1424,29 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
         return new FactoryGraph.PartNode(factory, part.getId(), part.getType().name(), part.getType().getDisplayName(),
                 part.getX(), part.getY(), r == null ? null : r.name(), r == null ? null : Icons.url(r),
                 r == null ? "" : Format.perMinute(r, flow), part.getType().isFluid(), selected, partTip(part.getType()),
-                part.getRotation(), connectedSides(factory, part));
+                part.getRotation(), connectedSides(factory, part), spareSides(factory, part));
+    }
+
+    // sides of a part with a safety overflow to the output port where nothing flows (belt not drawn, a short stub)
+    private List<String> spareSides(int factory, Part part) {
+        Factory f = state.getSave().getFactories().get(factory);
+        List<String> sides = new ArrayList<>();
+        for (Belt b : f.getLogistics().getBelts()) {
+            if (b.from().kind() == End.Kind.PART && b.from().id() == part.getId() && idleOverflow(f, b, f.getLogistics().getResult())) {
+                sides.add(b.from().handle());
+            }
+        }
+        return sides;
     }
 
     // sides of a part that have a belt (the others are drawn faint until the mouse is on the part)
     private List<String> connectedSides(int factory, Part part) {
         List<String> sides = new ArrayList<>();
-        for (Belt b : state.getSave().getFactories().get(factory).getLogistics().getBelts()) {
+        Factory f = state.getSave().getFactories().get(factory);
+        for (Belt b : f.getLogistics().getBelts()) {
+            if (idleOverflow(f, b, f.getLogistics().getResult())) {
+                continue;  // not drawn: its side looks free
+            }
             for (End end : List.of(b.from(), b.to())) {
                 if (end.kind() == End.Kind.PART && end.id() == part.getId()) {
                     sides.add(end.handle());

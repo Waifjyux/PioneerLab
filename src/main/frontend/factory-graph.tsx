@@ -89,7 +89,7 @@ type MachineData = {
 type PartData = {
     factory: number; id: number; type: 'SPLITTER' | 'OVERFLOW_SPLITTER' | 'MERGER' | 'JUNCTION'; name: string;
     x: number; y: number; resource: string | null; icon: string | null; flow: string; fluid: boolean; selected: boolean; tip: string;
-    rotation: number; connected: string[];
+    rotation: number; connected: string[]; spare: string[];
 };
 
 type TransportRow = { name: string; count: number; utilization: string; best: boolean };
@@ -365,7 +365,6 @@ function PartIcon({ type, size }: { type: string; size: number }) {
         <svg width={size} height={size} viewBox="0 0 24 24" className={`pl-part-icon pl-part-icon-${type}`}>
             {type === 'MERGER' && <path {...stroke} d="M3 12h14M8 4c0 5 4 8 9 8M8 20c0-5 4-8 9-8M14 9l3 3-3 3" />}
             {(type === 'SPLITTER' || type === 'OVERFLOW_SPLITTER') && <path {...stroke} d="M3 12h18M7 12c5 0 7-3 9-8M7 12c5 0 7 3 9 8M18 9l3 3-3 3" />}
-            {type === 'OVERFLOW_SPLITTER' && <circle cx="6" cy="6" r="2.6" fill="currentColor" />}
             {type === 'JUNCTION' && <>
                 <path {...stroke} d="M2 12h20M12 2v20" />
                 <circle cx="12" cy="12" r="5" fill="currentColor" />
@@ -394,6 +393,10 @@ function PartNode({ id, data, selected }: NodeProps<PartFlowNode>) {
                 </span>
                 {sides.inputs.map((side) => (
                     <Handle key={`i${side}`} type="target" position={turned(side, rotation)} id={PIN + side} className={`pl-handle pl-part-handle ${tint} ${(data.connected ?? []).includes(side) ? '' : 'pl-part-free'}`} />
+                ))}
+                {(data.spare ?? []).map((side) => (
+                    <span key={`s${side}`} className={`pl-part-spare pl-part-spare-${turned(side, rotation)}`}
+                          title="Spare: if this line backs up, the rest goes to the output port (nothing flows there now)" />
                 ))}
                 {sides.outputs.map((side) => (
                     <Handle key={`o${side}`} type="source" position={turned(side, rotation)} id={POUT + side}
@@ -864,10 +867,10 @@ function layoutFactories(nodes: FlowNode[]): FlowNode[] {
             return n;
         }
         const inside = machines.filter((m) => m.data.factory === n.data.index);
-        if (inside.length === 0) {
+        const own = parts.filter((p) => p.data.factory === n.data.index);
+        if (inside.length === 0 && own.length === 0) {
             return n;
         }
-        const own = parts.filter((p) => p.data.factory === n.data.index);
         const minX = Math.min(...inside.map((m) => m.position.x), ...own.map((p) => p.position.x)) - PADDING;
         const minY = Math.min(...inside.map((m) => m.position.y), ...own.map((p) => p.position.y)) - HEADER;
         const maxX = Math.max(...inside.map((m) => m.position.x + (m.data.lx ? m.data.lx.cells * SUB_W : CELL_WIDTH)),
@@ -1024,11 +1027,14 @@ function Graph({ model, events }: { model: Model; events: Events }) {
     }, []);
     // logistics belts: routed together around machines / parts (recomputed when nodes move or get measured)
     const nodeLookup = useStore((s) => s.nodeLookup);
-    const lxRoutes = useMemo(() => {
+    // the input of the router (rebuilt when nodes move / get measured); the routing itself runs in an effect, once
+    // the layout stopped changing for a moment (a big factory is measured node by node: routing after every single
+    // measurement froze the tab, e.g. an AI Expansion Server chain)
+    const routeInput = useMemo(() => {
         const belts = model.edges.filter((e) => e.kind === 'lbelt');
         // while something is dragged the simple paths are used (no routing on every frame), on drop it is routed again
         if (belts.length === 0 || (nodeDrag.current && belts.length > 60)) {
-            return new Map<string, Point[]>();
+            return null;
         }
         const obstacles = new Map<string, Rect[]>();
         const add = (group: string, r: Rect) => obstacles.set(group, [...(obstacles.get(group) ?? []), r]);
@@ -1060,9 +1066,30 @@ function Graph({ model, events }: { model: Model; events: Events }) {
                 requests.push({ id: e.id, group: e.from.split(':')[1], sx: a.x, sy: a.y, sSide: a.side, tx: b.x, ty: b.y, tSide: b.side });
             }
         }
-        return routeBelts(requests, obstacles);
+        const key = requests.map((r) => `${r.id}:${Math.round(r.sx)},${Math.round(r.sy)},${Math.round(r.tx)},${Math.round(r.ty)}`).join('|')
+            + '#' + [...obstacles.values()].flat().map((o) => `${Math.round(o.x)},${Math.round(o.y)},${Math.round(o.w)},${Math.round(o.h)}`).join('|');
+        return { requests, obstacles, key, big: belts.length > 60 };
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [model, nodes, nodeLookup]);
+    const [lxRoutes, setLxRoutes] = useState<Map<string, Point[]>>(() => new Map());
+    const routedKey = useRef('');
+    useEffect(() => {
+        if (!routeInput) {
+            if (routedKey.current !== '') {
+                routedKey.current = '';
+                setLxRoutes(new Map());
+            }
+            return;
+        }
+        if (routeInput.key === routedKey.current) {
+            return;  // same geometry (e.g. only a hover changed the nodes)
+        }
+        const timer = setTimeout(() => {
+            routedKey.current = routeInput.key;
+            setLxRoutes(routeBelts(routeInput.requests, routeInput.obstacles));
+        }, routeInput.big ? 150 : 0);
+        return () => clearTimeout(timer);
+    }, [routeInput]);
 
     const beltLanes = useMemo<BeltLanes>(() => {
         const positions = new Map(nodes.map((n) => [n.id, n.position]));
@@ -1400,7 +1427,7 @@ function Graph({ model, events }: { model: Model; events: Events }) {
         <DraggingContext.Provider value={dragging}>
         <BeltLanesContext.Provider value={beltLanes}>
         <LxRoutesContext.Provider value={lxRoutes}>
-            <div className="pl-graph" ref={wrapper} tabIndex={0}
+            <div className={`pl-graph ${dragging ? 'pl-connecting' : ''}`} ref={wrapper} tabIndex={0}
                  onMouseDown={(e) => (e.currentTarget as HTMLDivElement).focus()}
                  onPointerDownCapture={startRectangle}
                  onDragOver={handleDragOver} onDrop={handleDrop}>

@@ -20,6 +20,25 @@ public final class SaveLimits {
 
     public static final int MAX_NAME = 100;
     public static final int MAX_LOGISTICS_QUANTITY = 200;  // machines in one box in the logistics mode (each one is drawn)
+    // machines of a whole factory in the logistics mode: every machine, splitter and belt is drawn on its own, far more
+    // froze the browser tab (an AI Expansion Server chain has ~800 buildings)
+    public static final int MAX_LOGISTICS_MACHINES = 120;
+
+    public static int machines(Factory factory) {
+        return factory.getMachines().stream().mapToInt(FactoryMachine::getQuantity).sum();
+    }
+
+    // null if the factory may be in the logistics mode, otherwise a message for the user
+    public static String logisticsProblem(Factory factory) {
+        if (factory.getMachines().stream().anyMatch(m -> m.getQuantity() > MAX_LOGISTICS_QUANTITY)) {
+            return "The logistics mode shows every machine on its own: at most " + MAX_LOGISTICS_QUANTITY + " machines in one box";
+        }
+        if (machines(factory) > MAX_LOGISTICS_MACHINES) {
+            return "The logistics mode shows every machine on its own: at most " + MAX_LOGISTICS_MACHINES
+                    + " machines in one factory (this one has " + machines(factory) + ")";
+        }
+        return null;
+    }
     public static final int MAX_PARTS = 5000;              // splitters / mergers / junctions over all factories
     public static final int MAX_BELTS = 8000;              // belts / pipes of the logistics mode over all factories                // characters of a world / factory name
 
@@ -50,9 +69,9 @@ public final class SaveLimits {
                 if (machine.getQuantity() > MAX_QUANTITY) {
                     return "At most " + MAX_QUANTITY + " machines in one box";
                 }
-                if (factory.isLogisticsMode() && machine.getQuantity() > MAX_LOGISTICS_QUANTITY) {
-                    return "At most " + MAX_LOGISTICS_QUANTITY + " machines in one box in the logistics mode";
-                }
+            }
+            if (factory.isLogisticsMode() && logisticsProblem(factory) != null) {
+                return logisticsProblem(factory);
             }
             for (Connection c : factory.getConnections()) {
                 if (c.amountPerMinute() > MAX_AMOUNT) {

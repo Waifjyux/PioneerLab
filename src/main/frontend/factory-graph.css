@@ -1021,7 +1021,21 @@ factory-graph {
 }
 
 .pl-graph .react-flow__node-part:hover .pl-handle.pl-part-handle.pl-part-free,
-.pl-graph:has(.react-flow__connection) .pl-handle.pl-part-handle.pl-part-free {
+.pl-graph.pl-connecting .pl-handle.pl-part-handle.pl-part-free {
     opacity: 1;
     scale: 1;
 }
+
+/* safety overflow of a splitter where nothing flows: a short dashed stub instead of a long belt to the port */
+.pl-part-spare {
+    position: absolute;
+    pointer-events: all;
+    border-color: var(--pl-link, #8b6cf0);
+    border-style: dashed;
+    border-width: 0;
+}
+
+.pl-part-spare-right { left: 100%; top: 50%; width: 16px; border-top-width: 2px; margin-left: 6px; }
+.pl-part-spare-left { right: 100%; top: 50%; width: 16px; border-top-width: 2px; margin-right: 6px; }
+.pl-part-spare-top { bottom: 100%; left: 50%; height: 16px; border-left-width: 2px; margin-bottom: 6px; }
+.pl-part-spare-bottom { top: 100%; left: 50%; height: 16px; border-left-width: 2px; margin-top: 6px; }

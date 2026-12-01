@@ -26,7 +26,10 @@ function out(side: Side): Point {
     return side === 'top' ? [0, -1] : side === 'bottom' ? [0, 1] : side === 'left' ? [-1, 0] : [1, 0];
 }
 
+const failures: string[] = [];
+
 export function routeBelts(requests: RouteRequest[], obstacles: Map<string, Rect[]>): Map<string, Point[]> {
+    failures.length = 0;
     const routes = new Map<string, Point[]>();
     const start = performance.now();
     const groups = new Map<string, RouteRequest[]>();
@@ -37,6 +40,10 @@ export function routeBelts(requests: RouteRequest[], obstacles: Map<string, Rect
         }
         routeGroup(list, obstacles.get(group) ?? [], routes, start);
     }
+    // for the browser checks: how long it took and how many belts got a route
+    (window as unknown as { plRouteStats?: object }).plRouteStats = {
+        ms: Math.round(performance.now() - start), routed: routes.size, total: requests.length, failures: [...failures],
+    };
     return routes;
 }
 
@@ -45,7 +52,9 @@ function routeGroup(list: RouteRequest[], rects: Rect[], routes: Map<string, Poi
     const stubs = list.map((r) => {
         const a = out(r.sSide);
         const b = out(r.tSide);
-        return { r, s1: [r.sx + a[0] * STUB, r.sy + a[1] * STUB] as Point, t1: [r.tx + b[0] * STUB, r.ty + b[1] * STUB] as Point };
+        // rounded like the grid lines (measured handle positions are fractional), so the lookup below finds them
+        return { r, s1: [round(r.sx + a[0] * STUB), round(r.sy + a[1] * STUB)] as Point,
+            t1: [round(r.tx + b[0] * STUB), round(r.ty + b[1] * STUB)] as Point };
     });
     // grid lines: a lattice over the area + the exact lines of every stub (so belts line up with the connectors)
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
@@ -75,21 +84,31 @@ function routeGroup(list: RouteRequest[], rects: Rect[], routes: Map<string, Poi
     const usedV = new Uint16Array(nx * ny);
     const nodeUse = new Uint8Array(nx * ny);
     const index = (v: number[], value: number) => v.indexOf(value);
+    const w = work(nx * ny * 4);
 
     const order = [...stubs].sort((a, b) => manhattan(a.s1, a.t1) - manhattan(b.s1, b.t1));
     for (const s of order) {
         if (performance.now() - started > MAX_MS) {
             return;
         }
+        // the two ends face each other on one line with nothing in between (e.g. a merger right below the
+        // connector): a straight piece, no stubs needed
+        if (straight(s.r, rects)) {
+            routes.set(s.r.id, [[round(s.r.sx), round(s.r.sy)], [round(s.r.tx), round(s.r.ty)]]);
+            continue;
+        }
         const si = index(xs, s.s1[0]), sj = index(ys, s.s1[1]);
         const ti = index(xs, s.t1[0]), tj = index(ys, s.t1[1]);
         if (si < 0 || sj < 0 || ti < 0 || tj < 0) {
+            failures.push(s.r.id + ': not on the grid');
             continue;
         }
         const startDir = dirIndex(out(s.r.sSide));
         const endDir = dirIndex(out(s.r.tSide).map((v) => -v) as Point);  // arriving towards the connector
-        const path = astar(nx, ny, xs, ys, free, usedH, usedV, nodeUse, si, sj, startDir, ti, tj, endDir);
+        const path = astar(nx, ny, xs, ys, free, usedH, usedV, nodeUse, si, sj, startDir, ti, tj, endDir, w);
         if (!path) {
+            failures.push(s.r.id + ': no way' + (free[sj * nx + si] ? '' : ' (start blocked)') + (free[tj * nx + ti] ? '' : ' (end blocked)')
+                + ` ${s.r.sSide}->${s.r.tSide}`);
             continue;
         }
         // mark the lanes
@@ -105,14 +124,14 @@ function routeGroup(list: RouteRequest[], rects: Rect[], routes: Map<string, Poi
                 nodeUse[a[1] * nx + a[0]] |= 2; nodeUse[b[1] * nx + b[0]] |= 2;
             }
         }
-        const pts: Point[] = [[s.r.sx, s.r.sy], ...path.map(([i, j]) => [xs[i], ys[j]] as Point), [s.r.tx, s.r.ty]];
+        const pts: Point[] = [[round(s.r.sx), round(s.r.sy)], ...path.map(([i, j]) => [xs[i], ys[j]] as Point), [round(s.r.tx), round(s.r.ty)]];
         routes.set(s.r.id, simplify(pts));
     }
 }
 
 // lattice every G px + the exact values (lattice values too close to an exact one are dropped)
 function lines(min: number, max: number, exact: number[]): number[] {
-    const set = new Set<number>(exact.map((v) => Math.round(v * 100) / 100));
+    const set = new Set<number>(exact.map(round));
     const ex = [...set];
     for (let v = Math.floor(min / G) * G; v <= max; v += G) {
         if (ex.every((e) => Math.abs(e - v) > 4)) {
@@ -120,6 +139,23 @@ function lines(min: number, max: number, exact: number[]): number[] {
         }
     }
     return [...set].sort((a, b) => a - b);
+}
+
+function straight(r: RouteRequest, rects: Rect[]): boolean {
+    const a = out(r.sSide), b = out(r.tSide);
+    const vertical = Math.abs(r.sx - r.tx) < 1 && a[0] === 0 && b[0] === 0 && a[1] === -b[1] && Math.sign(r.ty - r.sy) === a[1];
+    const horizontal = Math.abs(r.sy - r.ty) < 1 && a[1] === 0 && b[1] === 0 && a[0] === -b[0] && Math.sign(r.tx - r.sx) === a[0];
+    if (!vertical && !horizontal) {
+        return false;
+    }
+    // the piece between the ends (2 px in from both) must not touch a box
+    const x1 = Math.min(r.sx, r.tx) + (horizontal ? 2 : -1), x2 = Math.max(r.sx, r.tx) - (horizontal ? 2 : -1);
+    const y1 = Math.min(r.sy, r.ty) + (vertical ? 2 : -1), y2 = Math.max(r.sy, r.ty) - (vertical ? 2 : -1);
+    return !rects.some((o) => x1 < o.x + o.w && o.x < x2 && y1 < o.y + o.h && o.y < y2);
+}
+
+function round(v: number) {
+    return Math.round(v * 100) / 100;
 }
 
 function manhattan(a: Point, b: Point) {
@@ -131,14 +167,25 @@ function dirIndex(d: Point): number {
 }
 
 // A* over (node, direction); returns the grid nodes from start to target
+// arrays of one A* run, kept for the whole group (a stamp marks which entries belong to the current run: no
+// allocation and no clearing per belt)
+type Work = { cost: Float64Array; prev: Int32Array; stamp: Int32Array; run: number };
+
+function work(states: number): Work {
+    return { cost: new Float64Array(states), prev: new Int32Array(states), stamp: new Int32Array(states), run: 0 };
+}
+
 function astar(nx: number, ny: number, xs: number[], ys: number[], free: Uint8Array, usedH: Uint16Array, usedV: Uint16Array,
-               nodeUse: Uint8Array, si: number, sj: number, sd: number, ti: number, tj: number, td: number): [number, number][] | null {
-    const states = nx * ny * 4;
-    const cost = new Float64Array(states).fill(Infinity);
-    const prev = new Int32Array(states).fill(-1);
+               nodeUse: Uint8Array, si: number, sj: number, sd: number, ti: number, tj: number, td: number, w: Work): [number, number][] | null {
+    const run = ++w.run;
+    const { cost: costArr, prev, stamp } = w;
+    const cost = {
+        get: (st: number) => stamp[st] === run ? costArr[st] : Infinity,
+        set: (st: number, c: number, p: number) => { stamp[st] = run; costArr[st] = c; prev[st] = p; },
+    };
     const heap = new Heap();
     const s0 = (sj * nx + si) * 4 + sd;
-    cost[s0] = 0;
+    cost.set(s0, 0, -1);
     heap.push(s0, h(si, sj));
     function h(i: number, j: number) {
         return Math.abs(xs[i] - xs[ti]) + Math.abs(ys[j] - ys[tj]);
@@ -157,7 +204,7 @@ function astar(nx: number, ny: number, xs: number[], ys: number[], free: Uint8Ar
         if (++expanded > 400_000) {
             return null;
         }
-        const base = cost[st];
+        const base = cost.get(st);
         for (let nd = 0; nd < 4; nd++) {
             if (nd === ((d + 2) & 3)) {
                 continue;  // no u-turn
@@ -167,12 +214,12 @@ function astar(nx: number, ny: number, xs: number[], ys: number[], free: Uint8Ar
                 continue;
             }
             const nn = nj * nx + ni;
-            if (!free[nn] && !(ni === ti && nj === tj)) {
-                continue;
-            }
+            // inside a margin / box: only when there is no other way (very expensive, e.g. a part right below a
+            // connector, the stubs are inside each other's margin)
+            const blockedStep = !free[nn] && !(ni === ti && nj === tj);
             const horizontal = nd === 0 || nd === 2;
             const len = horizontal ? Math.abs(xs[ni] - xs[i]) : Math.abs(ys[nj] - ys[j]);
-            let c = base + len;
+            let c = base + len + (blockedStep ? len * 40 : 0);
             if (nd !== d) {
                 c += BEND;
             }
@@ -188,9 +235,8 @@ function astar(nx: number, ny: number, xs: number[], ys: number[], free: Uint8Ar
                 c += BEND;  // the last corner into the stub
             }
             const ns = nn * 4 + nd;
-            if (c < cost[ns]) {
-                cost[ns] = c;
-                prev[ns] = st;
+            if (c < cost.get(ns)) {
+                cost.set(ns, c, st);
                 heap.push(ns, c + h(ni, nj));
             }
         }

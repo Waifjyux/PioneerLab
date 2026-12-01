@@ -51,7 +51,7 @@ public class FactoryGraph extends ReactAdapterComponent implements HasSize {
     // splitter / merger / junction of the logistics mode, x / y = top left corner of its sub cell
     public record PartNode(int factory, int id, String type, String name, double x, double y, String resource,
                            String icon, String flow, boolean fluid, boolean selected, String tip, int rotation,
-                           List<String> connected) {
+                           List<String> connected, List<String> spare) {
     }
 
     // openInputs / openOutputs: machine without recipe yet, resources it can still take / send (null otherwise)

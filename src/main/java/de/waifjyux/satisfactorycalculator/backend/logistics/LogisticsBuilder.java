@@ -316,8 +316,10 @@ public final class LogisticsBuilder {
         float budget = Transport.forResource(res).getLast().getPerMinute() * 0.98f;
         double originX = factory.getMachines().stream().mapToDouble(FactoryMachine::getX).min().orElse(0);
         if (bus.fromPort()) {
-            // in pieces that fit into a line
-            int pieces = Math.max(1, (int) Math.ceil(fromOutside / (budget / 2)));
+            // only the port supplies it and it fits: one line (pipes: one pipe, the junctions branch off from it);
+            // else pieces that leave room for the machines that send into the same line
+            int pieces = sources.isEmpty() && fromOutside <= budget ? 1
+                    : Math.max(1, (int) Math.ceil(fromOutside / (budget / 2)));
             for (int i = 0; i < pieces; i++) {
                 sources.add(i, new Spot(End.port(r), -1, originX, fromOutside / pieces));
             }
@@ -420,15 +422,27 @@ public final class LogisticsBuilder {
         End line = start;
         float sent = startRate;
         Float limit = null;
+        // where the line comes in from (x of its last piece, NaN = the port: no side)
+        double entryX = start != null && start.kind() == End.Kind.PART ? c.lx().findPart(start.id()).getX() : Double.NaN;
         for (Spot s : sources) {
             if (line == null) {
                 line = s.end();
                 sent = s.rate();
                 limit = portLimit(s);
+                entryX = s.end().kind() == End.Kind.PORT ? Double.NaN : s.x();
                 continue;
             }
             double y = c.originY() + (s.row() + 1.0) * LogisticsGrid.ROW_PITCH;  // top sub row of the free rows below (port: the top row)
-            Part part = place(c.factory(), c.lx(), merger, s.x(), y, c.used(), c.machineCells());
+            double x = s.x();
+            int firstTarget = targets.isEmpty() ? Integer.MAX_VALUE : targets.getFirst().row();
+            if (firstTarget != Integer.MAX_VALUE && s.row() >= firstTarget) {
+                // a source in the row of the consumers or below (e.g. water a refinery further down gives back): it is
+                // merged right before the first consumer, so the line does not go down to it and back up again
+                y = c.originY() + Math.max(0, firstTarget) * (double) LogisticsGrid.ROW_PITCH;
+                x = targets.getFirst().x();
+            }
+            Part part = place(c.factory(), c.lx(), merger, x, y, c.used(), c.machineCells());
+            entryX = part.getX();
             belt(c.lx(), line, End.part(part.getId(), "L"), res, sent, limit);
             limit = null;
             belt(c.lx(), s.end(), End.part(part.getId(), "T"), res, s.rate(), portLimit(s));
@@ -446,6 +460,11 @@ public final class LogisticsBuilder {
             behind[k] = behind[k + 1] + targets.get(k).rate();
         }
         float goesOn = Math.max(0, sent - behind[0]);
+        if (!open && splitter == PartType.SPLITTER && n >= 2 && targets.stream().allMatch(t -> t.row() == targets.getFirst().row()
+                && t.end().kind() == End.Kind.MACHINE && !isSink(c.factory(), t.end()))) {
+            fan(c, line, sent, limit, entryX, targets);
+            return null;
+        }
         int split = open ? n : n - 1;
         for (int k = 0; k < split; k++) {
             Spot t = targets.get(k);
@@ -463,6 +482,60 @@ public final class LogisticsBuilder {
         Spot last = targets.getLast();
         belt(c.lx(), line, last.end(), res, Math.min(sent, last.rate() + goesOn), limit);
         return null;
+    }
+
+    // The consumers of one row, fed from where the line comes in: a splitter turned to take the line from above sits
+    // under the consumer closest to the entry, feeds it downwards and sends the rest to the right (normal splitters)
+    // and to the left (splitters turned around: in on the right, on to the left). No belt has to go back first.
+    private static void fan(Ctx c, End line, float sent, Float limit, double entryX, List<Spot> targets) {
+        Resource res = c.resource();
+        int n = targets.size();
+        int e = 0;
+        if (Double.isNaN(entryX)) {
+            e = n / 2;  // from the port: from the middle
+        } else {
+            for (int k = 1; k < n; k++) {
+                if (Math.abs(targets.get(k).x() - entryX) < Math.abs(targets.get(e).x() - entryX)) {
+                    e = k;
+                }
+            }
+        }
+        Spot center = targets.get(e);
+        List<Spot> right = targets.subList(e + 1, n);
+        List<Spot> left = new ArrayList<>(targets.subList(0, e));
+        java.util.Collections.reverse(left);
+        float rightNeed = (float) right.stream().mapToDouble(Spot::rate).sum();
+        float leftNeed = (float) left.stream().mapToDouble(Spot::rate).sum();
+        double y = c.originY() + Math.max(0, center.row()) * (double) LogisticsGrid.ROW_PITCH
+                + (LogisticsGrid.FREE_ROWS - 1) * SUB_HEIGHT;
+        Part hub = place(c.factory(), c.lx(), PartType.SPLITTER, center.x(), y, c.used(), c.machineCells());
+        hub.setRotation(1);  // flow top -> bottom: in on top (L), down (R) into the machine, T = right, B = left
+        belt(c.lx(), line, End.part(hub.getId(), "L"), res, sent, limit);
+        belt(c.lx(), End.part(hub.getId(), "R"), center.end(), res, Math.min(sent, center.rate()), null);
+        branch(c, End.part(hub.getId(), "T"), Math.min(sent, rightNeed), right, 0, y);
+        branch(c, End.part(hub.getId(), "B"), Math.min(sent, leftNeed), left, 2, y);
+    }
+
+    // a chain of splitters along the row: rotation 0 = on to the right (machine below = B), 2 = on to the left (turned
+    // around, the machine below is its logical T); the last consumer gets the end of the chain
+    private static void branch(Ctx c, End from, float amount, List<Spot> targets, int rotation, double y) {
+        if (targets.isEmpty()) {
+            return;
+        }
+        Resource res = c.resource();
+        End line = from;
+        float left = amount;
+        for (int k = 0; k < targets.size() - 1; k++) {
+            Spot t = targets.get(k);
+            Part part = place(c.factory(), c.lx(), PartType.SPLITTER, t.x(), y, c.used(), c.machineCells());
+            part.setRotation(rotation);
+            belt(c.lx(), line, End.part(part.getId(), "L"), res, left, null);
+            belt(c.lx(), End.part(part.getId(), rotation == 0 ? "B" : "T"), t.end(), res, Math.min(left, t.rate()), null);
+            left = Math.max(0, left - t.rate());
+            line = End.part(part.getId(), "R");
+        }
+        Spot last = targets.getLast();
+        belt(c.lx(), line, last.end(), res, Math.max(left, Math.min(amount, last.rate())), null);
     }
 
     private static Float portLimit(Spot s) {
