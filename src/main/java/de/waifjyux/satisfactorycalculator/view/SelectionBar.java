@@ -21,6 +21,7 @@ import de.waifjyux.satisfactorycalculator.backend.recipe.MachineRecipe;
 import de.waifjyux.satisfactorycalculator.backend.recipe.Recipe;
 import de.waifjyux.satisfactorycalculator.backend.resource.Resource;
 import de.waifjyux.satisfactorycalculator.backend.resource.ResourceQuality;
+import de.waifjyux.satisfactorycalculator.backend.resource.Transport;
 import de.waifjyux.satisfactorycalculator.backend.ui.Connection;
 import de.waifjyux.satisfactorycalculator.backend.ui.Factory;
 import de.waifjyux.satisfactorycalculator.backend.ui.FactoryLink;
@@ -114,6 +115,65 @@ class SelectionBar extends Div {
 
     // ---------- Factory ----------
 
+    // "Lay belts again" asks for the highest belt / pipe the player has unlocked first (stored in the factory)
+    private com.vaadin.flow.component.popover.Popover layAgainPopover(Factory factory, Button target) {
+        com.vaadin.flow.component.popover.Popover popover = new com.vaadin.flow.component.popover.Popover();
+        popover.setTarget(target);
+        popover.setPosition(com.vaadin.flow.component.popover.PopoverPosition.TOP);
+        popover.addThemeVariants(com.vaadin.flow.component.popover.PopoverVariant.LUMO_ARROW);
+        popover.addClassName("pl-tier-popover");
+        Transport[] belt = {factory.getLogistics().getMaxBelt() == null ? Transport.BELT_MK6 : factory.getLogistics().getMaxBelt()};
+        Transport[] pipe = {factory.getLogistics().getMaxPipe() == null ? Transport.PIPE_MK2 : factory.getLogistics().getMaxPipe()};
+        Span title = new Span("Lay belts again");
+        title.addClassName("pl-tier-title");
+        Span hint = new Span("Highest tier you have unlocked. Lines that need more are split into several.");
+        hint.addClassName("pl-tier-hint");
+        Button lay = new Button("Lay belts again", VaadinIcon.REFRESH.create(), e -> {
+            popover.close();
+            if (state.getFactory() == null || !state.getFactory().isLogisticsMode()) {
+                return;
+            }
+            setMaxTiers(state.getFactory(), belt[0], pipe[0]);
+            logistics.accept(state.getSelectedFactoryIndex(), "rebuild");
+        });
+        lay.addThemeVariants(ButtonVariant.LUMO_PRIMARY, ButtonVariant.LUMO_SMALL);
+        popover.add(new Div(title, hint, tierRow("Belts", Transport.BELT_MK1, belt, () -> { }), tierRow("Pipes", Transport.PIPE_MK1, pipe, () -> { }), lay));
+        return popover;
+    }
+
+    static void setMaxTiers(Factory factory, Transport belt, Transport pipe) {
+        factory.getLogistics().setMaxBelt(belt == Transport.BELT_MK6 ? null : belt);
+        factory.getLogistics().setMaxPipe(pipe == Transport.PIPE_MK2 ? null : pipe);
+    }
+
+    // a row of seg buttons Mk.1 .. Mk.n for belts or pipes, value[0] = chosen
+    static Div tierRow(String label, Transport kind, Transport[] value, Runnable onChange) {
+        Span name = new Span(label);
+        name.addClassNames("pl-tier-label", "pl-auto-seg-label");
+        Div group = new Div();
+        group.addClassName("pl-seg-group");
+        List<Transport> tiers = java.util.Arrays.stream(Transport.values()).filter(t -> t.isFluid() == kind.isFluid()).toList();
+        java.util.Map<Transport, Button> buttons = new java.util.LinkedHashMap<>();
+        Runnable mark = () -> buttons.forEach((t, b) -> b.getElement().getClassList().set("pl-seg-active", t == value[0]));
+        for (Transport t : tiers) {
+            Button b = new Button(t.getShortName());
+            b.addClassName("pl-seg");
+            b.addThemeVariants(ButtonVariant.LUMO_SMALL);
+            b.setTooltipText(t.getDisplayName() + ": " + Format.number(t.getPerMinute()) + (t.isFluid() ? " m³" : "") + " / min");
+            b.addClickListener(e -> {
+                value[0] = t;
+                mark.run();
+                onChange.run();
+            });
+            buttons.put(t, b);
+            group.add(b);
+        }
+        mark.run();
+        Div row = new Div(name, group);
+        row.addClassName("pl-tier-row");
+        return row;
+    }
+
     private void buildFactory(Factory factory) {
         TextField name = new TextField();
         name.setPlaceholder("Factory name");
@@ -134,12 +194,11 @@ class SelectionBar extends Div {
         add(title("Factory"), name, modeSwitch(factory));
         shownLogistics = factory.isLogisticsMode();
         if (factory.isLogisticsMode() && !factory.getMachines().isEmpty()) {
-            Button again = new Button("Lay belts again", VaadinIcon.REFRESH.create(),
-                    e -> logistics.accept(state.getSelectedFactoryIndex(), "rebuild"));
+            Button again = new Button("Lay belts again", VaadinIcon.REFRESH.create());
             again.addThemeVariants(ButtonVariant.LUMO_TERTIARY);
             again.setTooltipText("Removes all belts, splitters and mergers of this factory and lays them again as "
-                    + "manifolds (e.g. after you added machines)");
-            add(again);
+                    + "manifolds (e.g. after you added machines). Pick the highest belt / pipe you have first.");
+            add(again, layAgainPopover(factory, again));
         }
         if (factory.getMachines().isEmpty()) {
             // only for an empty factory, it builds a whole chain

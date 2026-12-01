@@ -254,7 +254,7 @@ public final class LogisticsEditor {
             lx.getBelts().add(belt);
             return belt;
         }
-        List<Transport> tiers = Transport.forResource(r);
+        List<Transport> tiers = lx.tiers(r);
         Belt belt = new Belt(lx.newId(), from, to, tiers.getLast());
         lx.getBelts().add(belt);
         // belts that were wired between parts before and now get their resource: sized together with this one
@@ -264,7 +264,7 @@ public final class LogisticsEditor {
             if (b.id() != belt.id() && before.get(b.id()) == null && now.get(b.id()) != null
                     && b.tier().isFluid() == now.get(b.id()).isFluid()) {
                 fresh.add(b.id());
-                replace(lx, b.withTier(Transport.forResource(now.get(b.id())).getLast()));
+                replace(lx, b.withTier(lx.tiers(now.get(b.id())).getLast()));
             }
         }
         // a machine without recipe gets it once only one fits its belts (like connecting in the simple mode)
@@ -276,12 +276,12 @@ public final class LogisticsEditor {
         // what flows with the biggest tier -> smallest tier that is enough
         LogisticsSimulation.Result result = LogisticsSimulation.run(factory, settings);
         float flow = result.belts().get(belt.id()).flow();
-        Transport tier = smallestTier(r, flow);
+        Transport tier = smallestTier(lx, r, flow);
         belt = belt.withTier(tier);
         replace(lx, belt);
         for (int id : fresh) {
             Belt b = lx.findBelt(id);
-            replace(lx, b.withTier(smallestTier(now.get(id), result.belts().get(id).flow())));
+            replace(lx, b.withTier(smallestTier(lx, now.get(id), result.belts().get(id).flow())));
         }
         return belt;
     }
@@ -294,7 +294,12 @@ public final class LogisticsEditor {
 
     // smallest tier that carries the amount (the biggest when none is enough)
     public static Transport smallestTier(Resource resource, float amount) {
-        List<Transport> tiers = Transport.forResource(resource);
+        return smallestTier(null, resource, amount);
+    }
+
+    // only up to the highest tier of the factory (lx.maxBelt / maxPipe)
+    public static Transport smallestTier(Logistics lx, Resource resource, float amount) {
+        List<Transport> tiers = lx == null ? Transport.forResource(resource) : lx.tiers(resource);
         return tiers.stream().filter(t -> t.getPerMinute() >= amount - 0.01f).findFirst().orElse(tiers.getLast());
     }
 

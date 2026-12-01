@@ -1,6 +1,8 @@
 package de.waifjyux.satisfactorycalculator.backend.logistics;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import de.waifjyux.satisfactorycalculator.backend.resource.Resource;
+import de.waifjyux.satisfactorycalculator.backend.resource.Transport;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
@@ -21,9 +23,23 @@ public class Logistics {
     private List<Part> parts = new ArrayList<>();
     private List<Belt> belts = new ArrayList<>();
     private int nextId = 1;
+    // highest belt / pipe tier the player has unlocked (null = all): the builder lays nothing above it and splits
+    // lines that would need more (user 2026-12-01)
+    private Transport maxBelt;
+    private Transport maxPipe;
     // result of the last simulation (not saved)
     @JsonIgnore
     private LogisticsSimulation.Result result;
+
+    // the tiers that may be laid for a resource (at least the first one)
+    public List<Transport> tiers(Resource resource) {
+        List<Transport> all = Transport.forResource(resource);
+        Transport max = resource.isFluid() ? maxPipe : maxBelt;
+        if (max == null || max.isFluid() != resource.isFluid()) {
+            return all;
+        }
+        return all.subList(0, all.indexOf(max) + 1);
+    }
 
     public int newId() {
         return nextId++;

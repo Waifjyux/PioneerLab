@@ -320,6 +320,33 @@ class LogisticsTest {
         f.getProblems(settings).forEach(p -> problems.add(name + " simple: " + p));
     }
 
+    // highest tier of the factory (user 2026-12-01): nothing above it is laid, lines that need more are split and
+    // every machine still runs at full speed; laying again keeps the setting
+    @Test
+    void maxTierIsKeptAndLinesAreSplit() {
+        Factory f = plannedFactory(Resource.REINFORCED_IRON_PLATE, 15, SETTINGS, true);
+        Logistics lx = new Logistics();
+        lx.setMaxBelt(Transport.BELT_MK1);
+        lx.setMaxPipe(Transport.PIPE_MK1);
+        f.setLogistics(lx);
+        LogisticsBuilder.toLogistics(f, SETTINGS, true);
+        f.refresh(SETTINGS);
+        assertEquals(Transport.BELT_MK1, f.getLogistics().getMaxBelt());
+        for (Belt b : f.getLogistics().getBelts()) {
+            assertTrue(b.tier() == Transport.BELT_MK1 || b.tier() == Transport.PIPE_MK1, "belt " + b.id() + " " + b.tier());
+        }
+        f.getLogistics().getResult().instances().forEach((id, ratios) -> {
+            for (float r : ratios) {
+                assertTrue(r > 0.999f, "machine " + id + " runs at " + r);
+            }
+        });
+        // full lines pass the rest on: not flagged as too small
+        f.getLogistics().getResult().belts().forEach((id, b) -> assertTrue(!b.tooSmall(), "belt " + id + " " + b));
+        LogisticsBuilder.rebuild(f, SETTINGS);
+        assertEquals(Transport.BELT_MK1, f.getLogistics().getMaxBelt());
+        assertTrue(f.getLogistics().getBelts().stream().allMatch(b -> b.tier() == Transport.BELT_MK1 || b.tier() == Transport.PIPE_MK1));
+    }
+
     private static void compare(String name, Map<Resource, Float> before, Map<Resource, Float> after, List<String> problems) {
         Set<Resource> all = new java.util.HashSet<>(before.keySet());
         all.addAll(after.keySet());

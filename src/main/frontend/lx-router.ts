@@ -18,8 +18,8 @@ const MARGIN = 8;        // distance to machines / parts
 const BEND = G * 3;      // cost of a corner
 const SHARED = G * 8;    // cost per step on a lane another belt already uses
 const CROSS = G * 1.5;   // cost of crossing another belt
-const MAX_NODES = 90_000;
-const MAX_MS = 250;
+const MAX_NODES = 600_000;  // bigger factories (300 machines) need ~300k grid nodes
+const MAX_MS = 1500;  // runs in a worker (lx-router-worker.ts), the page does not wait for it
 
 const DIRS: Point[] = [[1, 0], [0, 1], [-1, 0], [0, -1]];  // right, down, left, up
 
@@ -41,11 +41,16 @@ export function routeBelts(requests: RouteRequest[], obstacles: Map<string, Rect
         }
         routeGroup(list, obstacles.get(group) ?? [], routes, start);
     }
-    // for the browser checks: how long it took and how many belts got a route
-    (window as unknown as { plRouteStats?: object }).plRouteStats = {
-        ms: Math.round(performance.now() - start), routed: routes.size, total: requests.length, failures: [...failures],
-    };
+    // for the browser checks: how long it took and how many belts got a route (the page puts it on window)
+    stats = { ms: Math.round(performance.now() - start), routed: routes.size, total: requests.length, failures: [...failures] };
     return routes;
+}
+
+export type RouteStats = { ms: number; routed: number; total: number; failures: string[] };
+let stats: RouteStats = { ms: 0, routed: 0, total: 0, failures: [] };
+
+export function lastRouteStats(): RouteStats {
+    return stats;
 }
 
 function routeGroup(list: RouteRequest[], rects: Rect[], routes: Map<string, Point[]>, started: number) {
@@ -75,11 +80,15 @@ function routeGroup(list: RouteRequest[], rects: Rect[], routes: Map<string, Poi
     if (nx * ny > MAX_NODES) {
         return;
     }
-    const free = new Uint8Array(nx * ny);
-    for (let j = 0; j < ny; j++) {
-        for (let i = 0; i < nx; i++) {
-            const x = xs[i], y = ys[j];
-            free[j * nx + i] = blocked.some((b) => x > b.x1 && x < b.x2 && y > b.y1 && y < b.y2) ? 0 : 1;
+    // per box only the grid lines inside it (binary search): nodes x boxes was too slow for big factories
+    const free = new Uint8Array(nx * ny).fill(1);
+    for (const b of blocked) {
+        const i0 = above(xs, b.x1), i1 = below(xs, b.x2);
+        const j0 = above(ys, b.y1), j1 = below(ys, b.y2);
+        for (let j = j0; j <= j1; j++) {
+            for (let i = i0; i <= i1; i++) {
+                free[j * nx + i] = 0;
+            }
         }
     }
     // lanes in use: horizontal step from node k to k+1 / vertical from k to k+nx; nodes: 1 = horizontal, 2 = vertical
@@ -89,27 +98,73 @@ function routeGroup(list: RouteRequest[], rects: Rect[], routes: Map<string, Poi
     const index = (v: number[], value: number) => v.indexOf(value);
     const w = work(nx * ny * 4);
 
-    const order = [...stubs].sort((a, b) => manhattan(a.s1, a.t1) - manhattan(b.s1, b.t1));
+    // a piece of belt that is not routed on the grid (straight pieces, stubs): its lanes are marked as used too,
+    // otherwise later belts were laid right on top of it (user 2026-12-01: "less overlapping")
+    const nearest = (v: number[], value: number) => {
+        let best = -1;
+        for (let k = 0; k < v.length; k++) {
+            if (Math.abs(v[k] - value) <= 3 && (best < 0 || Math.abs(v[k] - value) < Math.abs(v[best] - value))) {
+                best = k;
+            }
+        }
+        return best;
+    };
+    const mark = (a: Point, b: Point) => {
+        if (Math.abs(a[0] - b[0]) < 1) {
+            const i = nearest(xs, a[0]);
+            const lo = Math.min(a[1], b[1]) - 3, hi = Math.max(a[1], b[1]) + 3;
+            for (let j = 0; i >= 0 && j + 1 < ny; j++) {
+                if (ys[j] >= lo && ys[j + 1] <= hi) {
+                    usedV[j * nx + i]++;
+                    nodeUse[j * nx + i] |= 2; nodeUse[(j + 1) * nx + i] |= 2;
+                }
+            }
+        } else if (Math.abs(a[1] - b[1]) < 1) {
+            const j = nearest(ys, a[1]);
+            const lo = Math.min(a[0], b[0]) - 3, hi = Math.max(a[0], b[0]) + 3;
+            for (let i = 0; j >= 0 && i + 1 < nx; i++) {
+                if (xs[i] >= lo && xs[i + 1] <= hi) {
+                    usedH[j * nx + i]++;
+                    nodeUse[j * nx + i] |= 1; nodeUse[j * nx + i + 1] |= 1;
+                }
+            }
+        }
+    };
+    // the two ends face each other on one line with nothing in between (e.g. a merger right below the connector): a
+    // straight piece, no stubs needed. Laid first, so the routed belts go around them
+    const routed: typeof stubs = [];
+    for (const s of stubs) {
+        if (!straight(s.r, rects)) {
+            routed.push(s);
+            continue;
+        }
+        // one line on the source's axis, a few px offset are taken on the last 8 px (too small to see as a jog)
+        const from: Point = [round(s.r.sx), round(s.r.sy)];
+        const to: Point = [round(s.r.tx), round(s.r.ty)];
+        const vert = out(s.r.sSide)[0] === 0;
+        const off = vert ? to[0] - from[0] : to[1] - from[1];
+        let pts: Point[];
+        if (Math.abs(off) < 1) {
+            pts = [from, to];
+        } else {
+            const dir = vert ? Math.sign(to[1] - from[1]) : Math.sign(to[0] - from[0]);
+            const knee: Point = vert ? [from[0], to[1] - dir * 8] : [to[0] - dir * 8, from[1]];
+            pts = [from, knee, to];
+        }
+        routes.set(s.r.id, pts);
+        for (let k = 0; k + 1 < pts.length; k++) {
+            mark(pts[k], pts[k + 1]);
+        }
+    }
+    // the stubs of every routed belt are taken as well (nothing else runs into a connector's straight piece)
+    routed.forEach((s) => {
+        mark([round(s.r.sx), round(s.r.sy)], s.s1);
+        mark(s.t1, [round(s.r.tx), round(s.r.ty)]);
+    });
+    const order = routed.sort((a, b) => manhattan(a.s1, a.t1) - manhattan(b.s1, b.t1));
     for (const s of order) {
         if (performance.now() - started > MAX_MS) {
             return;
-        }
-        // the two ends face each other on one line with nothing in between (e.g. a merger right below the
-        // connector): a straight piece, no stubs needed
-        if (straight(s.r, rects)) {
-            // one line on the source's axis, a few px offset are taken on the last 8 px (too small to see as a jog)
-            const from: Point = [round(s.r.sx), round(s.r.sy)];
-            const to: Point = [round(s.r.tx), round(s.r.ty)];
-            const vert = out(s.r.sSide)[0] === 0;
-            const off = vert ? to[0] - from[0] : to[1] - from[1];
-            if (Math.abs(off) < 1) {
-                routes.set(s.r.id, [from, to]);
-            } else {
-                const dir = vert ? Math.sign(to[1] - from[1]) : Math.sign(to[0] - from[0]);
-                const knee: Point = vert ? [from[0], to[1] - dir * 8] : [to[0] - dir * 8, from[1]];
-                routes.set(s.r.id, [from, knee, to]);
-            }
-            continue;
         }
         const si = index(xs, s.s1[0]), sj = index(ys, s.s1[1]);
         const ti = index(xs, s.t1[0]), tj = index(ys, s.t1[1]);
@@ -141,6 +196,25 @@ function routeGroup(list: RouteRequest[], rects: Rect[], routes: Map<string, Poi
         const pts: Point[] = [[round(s.r.sx), round(s.r.sy)], ...path.map(([i, j]) => [xs[i], ys[j]] as Point), [round(s.r.tx), round(s.r.ty)]];
         routes.set(s.r.id, simplify(pts));
     }
+}
+
+// first index with v[i] > value / last index with v[i] < value (v sorted)
+function above(v: number[], value: number): number {
+    let lo = 0, hi = v.length;
+    while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (v[mid] > value) hi = mid; else lo = mid + 1;
+    }
+    return lo;
+}
+
+function below(v: number[], value: number): number {
+    let lo = 0, hi = v.length;
+    while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (v[mid] >= value) hi = mid; else lo = mid + 1;
+    }
+    return lo - 1;
 }
 
 // lattice every `step` px from `origin` + the exact values (lattice values too close to an exact one are dropped)

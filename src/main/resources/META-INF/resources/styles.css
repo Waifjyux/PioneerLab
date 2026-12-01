@@ -1597,3 +1597,37 @@ vaadin-notification-card::part(content) {
     padding: 0 8px;
     font-size: 16px;
 }
+
+/* "Lay belts again" popover: highest belt / pipe tier (logistics mode) */
+.pl-tier-popover > div {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 4px;
+    width: max-content;
+}
+
+.pl-tier-title {
+    font-weight: 600;
+    color: var(--pl-text);
+}
+
+.pl-tier-hint {
+    max-width: 340px;
+    font-size: var(--lumo-font-size-s);
+    color: var(--lumo-secondary-text-color);
+}
+
+.pl-tier-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.pl-tier-popover .pl-tier-label {
+    min-width: 48px;
+}
+
+.pl-tier-row .pl-seg-group vaadin-button.pl-seg {
+    flex: none;
+}

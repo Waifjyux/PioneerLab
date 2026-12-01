@@ -66,6 +66,11 @@ class AutoSetupDialog extends Dialog {
     private final Seg<Machines> miner;
     private final Seg<ResourceQuality> quality;
     private final Seg<Boolean> exactClock;
+    // logistics mode: highest belt / pipe the player has (stored in the factory when it is built)
+    private final de.waifjyux.satisfactorycalculator.backend.resource.Transport[] maxBelt = {
+            de.waifjyux.satisfactorycalculator.backend.resource.Transport.BELT_MK6};
+    private final de.waifjyux.satisfactorycalculator.backend.resource.Transport[] maxPipe = {
+            de.waifjyux.satisfactorycalculator.backend.resource.Transport.PIPE_MK2};
     private final Checkbox useExisting = new Checkbox("Use what machines already in the factory make");
     private final Details more = new Details();
     private final Div list = new Div();
@@ -238,6 +243,20 @@ class AutoSetupDialog extends Dialog {
         useExisting.addValueChangeListener(e -> replan());
         useExisting.setVisible(!factory.getMachines().isEmpty());
         Div moreFields = new Div(miner.row, quality.row, exactClock.row, useExisting);
+        if (factory.isLogisticsMode()) {
+            if (factory.getLogistics().getMaxBelt() != null) {
+                maxBelt[0] = factory.getLogistics().getMaxBelt();
+            }
+            if (factory.getLogistics().getMaxPipe() != null) {
+                maxPipe[0] = factory.getLogistics().getMaxPipe();
+            }
+            Div belts = SelectionBar.tierRow("Belts up to", maxBelt[0], maxBelt, this::updateOptionTexts);
+            Div pipes = SelectionBar.tierRow("Pipes up to", maxPipe[0], maxPipe, this::updateOptionTexts);
+            belts.addClassName("pl-auto-seg");
+            pipes.addClassName("pl-auto-seg");
+            belts.getElement().setAttribute("title", "The highest belt you have unlocked: lines that need more are split");
+            moreFields.add(belts, pipes);
+        }
         moreFields.addClassName("pl-auto-more");
         more.add(moreFields);
         more.addClassName("pl-auto-section");
@@ -257,6 +276,14 @@ class AutoSetupDialog extends Dialog {
         });
         getFooter().add(new Button("Cancel", e -> close()), build);
         replan();
+    }
+
+    de.waifjyux.satisfactorycalculator.backend.resource.Transport maxBelt() {
+        return maxBelt[0];
+    }
+
+    de.waifjyux.satisfactorycalculator.backend.resource.Transport maxPipe() {
+        return maxPipe[0];
     }
 
     private static String fuelLabel(Source source) {
@@ -362,7 +389,9 @@ class AutoSetupDialog extends Dialog {
         });
         more.setSummaryText("More options: " + miner.value.getMachine().getName() + ", "
                 + Format.quality(quality.value).toLowerCase(java.util.Locale.ROOT) + " nodes, "
-                + (exactClock.value ? "adjust clock speed" : "whole machines at 100 %"));
+                + (exactClock.value ? "adjust clock speed" : "whole machines at 100 %")
+                + (factory.isLogisticsMode() ? ", belts up to " + maxBelt[0].getShortName() + ", pipes up to "
+                + maxPipe[0].getShortName() : ""));
     }
 
     // ---------- One step ----------

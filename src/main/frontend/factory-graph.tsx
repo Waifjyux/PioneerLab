@@ -26,7 +26,21 @@ import '@xyflow/react/dist/style.css';
 import './factory-graph.css';
 import { ReactAdapterElement, type RenderHooks } from 'Frontend/generated/flow/ReactAdapter.js';
 import { ImagesContext, MachineIcon } from './machine-icons';
-import { routeBelts, routeLabel, routePath, type Point, type Rect, type RouteRequest, type Side } from './lx-router';
+import { lastRouteStats, routeBelts, routeLabel, routePath, type Point, type Rect, type RouteRequest, type RouteStats, type Side } from './lx-router';
+
+// the belt router runs in a worker (no lag while big factories are routed); null = workers not available -> inline
+let routerWorker: Worker | null | undefined;
+function getRouterWorker(): Worker | null {
+    if (routerWorker === undefined) {
+        try {
+            routerWorker = new Worker(new URL('./lx-router-worker.ts', import.meta.url), { type: 'module' });
+        } catch {
+            routerWorker = null;
+        }
+    }
+    return routerWorker;
+}
+let routeJob = 0;
 
 // "Auto" in the selection bar (and its menu items) carries data-pl-highlight = node ids of the machines it balances
 // from; they are highlighted while the mouse is on it. Plain DOM, no server round trip.
@@ -221,11 +235,38 @@ function FreePortChip({ side }: { side: 'in' | 'out' }) {
     );
 }
 
+// React Flow has to measure a node again when its handles change. One call per node was a store update per node: with
+// a few hundred nodes every update ran all store selectors again (seconds of lag after Auto setup). Changes are
+// collected and measured in one call; the first render is skipped (React Flow measures new nodes by itself).
+const pendingInternals = new Set<string>();
+let internalsScheduled = false;
+function useInternalsOnChange(id: string, key: string) {
+    const update = useUpdateNodeInternals();
+    const first = useRef(true);
+    useEffect(() => {
+        if (first.current) {
+            first.current = false;
+            return;
+        }
+        pendingInternals.add(id);
+        if (!internalsScheduled) {
+            internalsScheduled = true;
+            requestAnimationFrame(() => {
+                internalsScheduled = false;
+                const ids = [...pendingInternals];
+                pendingInternals.clear();
+                if (ids.length > 0) {
+                    update(ids);
+                }
+            });
+        }
+    }, [id, key, update]);
+}
+
 function FactoryNode({ id, data }: NodeProps<FactoryFlowNode>) {
     // new port chips = new handles: React Flow has to measure them again before belts / links can attach
-    const updateNodeInternals = useUpdateNodeInternals();
     const ports = [...data.imports, ...data.exports].map((p) => p.resource).join(',') + (data.logistics ? '|lx' : '');
-    useEffect(() => updateNodeInternals(id), [id, ports, updateNodeInternals]);
+    useInternalsOnChange(id, ports);
     return (
         <div className={`pl-factory ${data.selected ? 'pl-selected' : ''}`} style={{ width: data.width, height: data.height }}>
             <RemoteMark nodeId={id} />
@@ -297,9 +338,8 @@ function FreeChip({ nodeId, side, accepted, label, title }: {
 // with its own connectors in its columns
 function LxMachineNode({ id, data, selected }: NodeProps<MachineFlowNode>) {
     const lx = data.lx!;
-    const updateNodeInternals = useUpdateNodeInternals();
     const shape = `${lx.cells}|${lx.machines.length}|${lx.inputs.map((p) => p.handle).join(',')}|${lx.outputs.map((p) => p.handle).join(',')}`;
-    useEffect(() => updateNodeInternals(id), [id, shape, updateNodeInternals]);
+    useInternalsOnChange(id, shape);
     // on the sub grid: at least 4 columns (one cell), beyond that as wide as its machines (5 smelters: 5 columns)
     const width = lx.cells * SUB_W;
     const columnX = (machine: number, offset: number) => (machine * lx.columns + offset + 0.5) * SUB_W - LX_INSET;
@@ -382,8 +422,7 @@ function PartNode({ id, data, selected }: NodeProps<PartFlowNode>) {
     const sides = PART_SIDES[data.type];
     const tint = data.fluid ? 'pl-fluid' : 'pl-item';
     const rotation = data.rotation ?? 0;
-    const updateNodeInternals = useUpdateNodeInternals();
-    useEffect(() => updateNodeInternals(id), [id, rotation, updateNodeInternals]);
+    useInternalsOnChange(id, String(rotation));
     return (
         <div className="pl-subcell" style={{ width: SUB_W, height: SUB_H }}>
             <div className={`pl-part pl-part-${data.type} ${selected ? 'pl-selected' : ''} ${data.resource ? '' : 'pl-part-empty'}`}
@@ -406,11 +445,10 @@ function PartNode({ id, data, selected }: NodeProps<PartFlowNode>) {
 
 function MachineNode(props: NodeProps<MachineFlowNode>) {
     // switching simple <-> logistics keeps the node (same size for one cell): React Flow has to measure the new handles
-    const updateNodeInternals = useUpdateNodeInternals();
     const { id, data } = props;
     const handles = (data.lx ? 'lx' : 'simple') + '|' + data.inputs.map((p) => p.resource).join(',') + '|'
         + data.outputs.map((p) => p.resource).join(',') + '|' + (data.openInputs ?? []).length + '|' + (data.openOutputs ?? []).length;
-    useEffect(() => updateNodeInternals(id), [id, handles, updateNodeInternals]);
+    useInternalsOnChange(id, handles);
     return data.lx ? <LxMachineNode {...props} /> : <SimpleMachineNode {...props} />;
 }
 
@@ -1088,7 +1126,31 @@ function Graph({ model, events }: { model: Model; events: Events }) {
         }
         const timer = setTimeout(() => {
             routedKey.current = routeInput.key;
-            setLxRoutes(routeBelts(routeInput.requests, routeInput.obstacles));
+            const publish = (routes: Map<string, Point[]>, stats: RouteStats) => {
+                (window as unknown as { plRouteStats?: object }).plRouteStats = stats;
+                setLxRoutes(routes);
+            };
+            const worker = getRouterWorker();
+            if (!worker) {
+                const routes = routeBelts(routeInput.requests, routeInput.obstacles);
+                publish(routes, lastRouteStats());
+                return;
+            }
+            // only the answer to the newest job counts (the factory may have changed while it was routed)
+            const id = ++routeJob;
+            worker.onmessage = (e: MessageEvent<{ id: number; routes: [string, Point[]][]; stats: RouteStats }>) => {
+                if (e.data.id === routeJob) {
+                    publish(new Map(e.data.routes), e.data.stats);
+                }
+            };
+            worker.onerror = () => {
+                // the worker could not start (e.g. blocked): route here from now on
+                routerWorker = null;
+                if (id === routeJob) {
+                    publish(routeBelts(routeInput.requests, routeInput.obstacles), lastRouteStats());
+                }
+            };
+            worker.postMessage({ id, requests: routeInput.requests, obstacles: [...routeInput.obstacles] });
         }, routeInput.big ? 150 : 0);
         return () => clearTimeout(timer);
     }, [routeInput]);

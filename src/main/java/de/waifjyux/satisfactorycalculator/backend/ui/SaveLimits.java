@@ -22,7 +22,7 @@ public final class SaveLimits {
     public static final int MAX_LOGISTICS_QUANTITY = 200;  // machines in one box in the logistics mode (each one is drawn)
     // machines of a whole factory in the logistics mode: every machine, splitter and belt is drawn on its own, far more
     // froze the browser tab (an AI Expansion Server chain has ~800 buildings)
-    public static final int MAX_LOGISTICS_MACHINES = 120;
+    public static final int MAX_LOGISTICS_MACHINES = 300;
 
     public static int machines(Factory factory) {
         return factory.getMachines().stream().mapToInt(FactoryMachine::getQuantity).sum();

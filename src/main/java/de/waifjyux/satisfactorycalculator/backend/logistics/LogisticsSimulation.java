@@ -228,12 +228,23 @@ public final class LogisticsSimulation {
         }
 
         float[] flow = new float[n];
-        Map<Integer, BeltFlow> beltFlows = new LinkedHashMap<>();
+        float[] wantedOf = new float[n];
         for (int i = 0; i < n; i++) {
             flow[i] = dead[i] ? 0 : Math.max(0, Math.min(offer[i], accept[i]));
-            float wanted = Math.min(offerRaw[i], acceptRaw[i]);
+            wantedOf[i] = Math.min(offerRaw[i], acceptRaw[i]);
+        }
+        Map<Integer, BeltFlow> beltFlows = new LinkedHashMap<>();
+        Map<Integer, Boolean> divertable = new HashMap<>();
+        Map<Integer, PartType> types = new HashMap<>();
+        lx.getParts().forEach(part -> types.put(part.getId(), part.getType()));
+        for (int i = 0; i < n; i++) {
+            float wanted = wantedOf[i];
             if (wanted >= INF / 2) {
                 wanted = flow[i];  // port straight into a sink: no real demand
+            }
+            if (wanted > cap[i] && divertable(i, belts, partIn, types, flow, wantedOf, divertable, new java.util.HashSet<>())) {
+                // full, but what it can not take goes elsewhere (overflow / splitter before it): nothing backs up
+                wanted = flow[i];
             }
             beltFlows.put(belts.get(i).id(), new BeltFlow(resolved.belts().get(belts.get(i).id()), flow[i], dead[i] ? 0 : wanted, cap[i]));
         }
@@ -269,6 +280,31 @@ public final class LogisticsSimulation {
     }
 
     // topological order of the nodes along the belts (Kahn), nodes in cycles at the end in their order
+    // a belt whose surplus is sent elsewhere before it (a splitter / overflow / junction output, or a merger fed only
+    // by such belts) and nothing in front of those parts backs up: it is full, not too small (full lines that pass
+    // the rest on to the next line)
+    private static boolean divertable(int i, List<Belt> belts, Map<Integer, List<Integer>> partIn, Map<Integer, PartType> types,
+                                      float[] flow, float[] wanted, Map<Integer, Boolean> memo, java.util.Set<Integer> visiting) {
+        Boolean known = memo.get(i);
+        if (known != null) {
+            return known;
+        }
+        End from = belts.get(i).from();
+        if (from.kind() != End.Kind.PART || !visiting.add(i)) {
+            return false;
+        }
+        List<Integer> ins = partIn.getOrDefault(from.id(), List.of());
+        boolean result = !ins.isEmpty();
+        for (int k : ins) {
+            result &= types.get(from.id()) == PartType.MERGER
+                    ? divertable(k, belts, partIn, types, flow, wanted, memo, visiting)
+                    : flow[k] >= Math.min(wanted[k], INF / 2) - Math.max(0.01f, flow[k] * 1e-4f)
+                    || divertable(k, belts, partIn, types, flow, wanted, memo, visiting);
+        }
+        memo.put(i, result);
+        return result;
+    }
+
     private static int[] order(List<Belt> belts, Map<String, Integer> nodeOf, int count) {
         List<List<Integer>> next = new ArrayList<>();
         for (int i = 0; i < count; i++) {

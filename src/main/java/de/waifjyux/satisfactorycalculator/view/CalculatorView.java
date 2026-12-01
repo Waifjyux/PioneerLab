@@ -363,7 +363,8 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
         // the world may have been replaced while the dialog was open (Plan together, undo): the factory is looked up
         // again when the plan is built
         // the picked alternates belong to the world (live settings, the world may have been replaced meanwhile)
-        new AutoSetupDialog(factory, state.getSettings(), picked -> {
+        AutoSetupDialog[] dialog = new AutoSetupDialog[1];
+        dialog[0] = new AutoSetupDialog(factory, state.getSettings(), picked -> {
             state.getSettings().setSelectedAltRecipes(new java.util.TreeSet<>(picked));
             state.dataChanged();
         }, plan -> {
@@ -372,8 +373,13 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
                 Notifications.error("The factory was changed or removed in the meantime, open Auto setup again");
                 return;
             }
-            buildPlan(factories.get(factoryIndex), plan);
-        }).open();
+            Factory target = factories.get(factoryIndex);
+            if (target.isLogisticsMode()) {
+                SelectionBar.setMaxTiers(target, dialog[0].maxBelt(), dialog[0].maxPipe());
+            }
+            buildPlan(target, plan);
+        });
+        dialog[0].open();
     }
 
     // puts the plan into the factory below the machines that are already there, one row per step of the chain
