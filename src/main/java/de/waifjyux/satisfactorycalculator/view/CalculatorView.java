@@ -99,9 +99,11 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
     @Override
     public void setParameter(BeforeEvent event, @OptionalParameter String parameter) {
         if (shown) {
-            // another address in the same view (e.g. browser back): start fresh
+            // another address in the same view (e.g. browser back, "Back to PioneerLab" on "Session not found"): start
+            // fresh at that address. Not reload(): after a router link the address bar still shows the old address
+            // at this moment, the page came back with "Session not found" again
             if (!java.util.Objects.equals(parameter, shownParameter)) {
-                event.getUI().getPage().reload();
+                event.getUI().getPage().setLocation("/" + event.getLocation().getPathWithQueryParameters());
             }
             return;
         }

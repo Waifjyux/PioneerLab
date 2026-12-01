@@ -1013,17 +1013,20 @@ factory-graph {
 }
 
 /* sides of a splitter / merger without belt: small and faint, full size on hover of the part or while a belt is drawn */
-/* `scale`, not `transform`: React Flow places right / bottom handles with their own transform */
+/* smaller by width / height, not `scale`: React Flow centres a handle on its side with translate(-50%), a scale
+   around the box centre shrank that offset too and the faint handles sat off the axis of the part */
 .pl-graph .pl-handle.pl-part-handle.pl-part-free {
     opacity: 0.25;
-    scale: 0.6;
-    transition: opacity 0.12s, scale 0.12s;
+    width: 6px;
+    height: 6px;
+    transition: opacity 0.12s, width 0.12s, height 0.12s;
 }
 
 .pl-graph .react-flow__node-part:hover .pl-handle.pl-part-handle.pl-part-free,
 .pl-graph.pl-connecting .pl-handle.pl-part-handle.pl-part-free {
     opacity: 1;
-    scale: 1;
+    width: 10px;
+    height: 10px;
 }
 
 /* safety overflow of a splitter where nothing flows: a short dashed stub instead of a long belt to the port */

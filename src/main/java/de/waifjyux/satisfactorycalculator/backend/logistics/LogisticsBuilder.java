@@ -690,6 +690,9 @@ public final class LogisticsBuilder {
     private static End line(Ctx c, End start, float startRate, List<Spot> sources, List<Spot> given, boolean open,
                             PartType splitter, double exitX) {
         Resource res = c.resource();
+        if (start == null && !open && splitter == PartType.SPLITTER && inject(c, sources, given)) {
+            return null;
+        }
         PartType merger = res.isFluid() ? PartType.JUNCTION : PartType.MERGER;
         End line = start;
         float sent = startRate;
@@ -780,6 +783,66 @@ public final class LogisticsBuilder {
         Spot last = targets.getLast();
         belt(c.lx(), line, last.end(), res, Math.min(sent, last.rate() + goesOn), limit);
         return null;
+    }
+
+    // Sources above one row of consumers (miners above smelters, user 2026-12-01): when every source feeds whole
+    // consumers (1 miner at 120 / min -> 4 smelters), each source gets its own little manifold right below it instead
+    // of merging everything into one line and splitting it again: no mergers, no belt along the whole row, the line
+    // carries one source at most. Only when the amounts divide: a rest carried on into the next group would need a
+    // merger there, and a merger takes evenly from the rest and the next source (whole chains backed up in big
+    // factories). The last group may get more than it needs (its source runs a bit slower).
+    // false = not such a case, nothing was placed.
+    private static boolean inject(Ctx c, List<Spot> sources, List<Spot> given) {
+        if (sources.size() < 2 || given.size() < 2) {
+            return false;
+        }
+        int row = given.getFirst().row();
+        for (Spot t : given) {
+            if (t.end().kind() != End.Kind.MACHINE || isSink(c.factory(), t.end()) || t.row() != row) {
+                return false;
+            }
+        }
+        for (Spot s : sources) {
+            if (s.end().kind() != End.Kind.MACHINE || s.row() >= row) {
+                return false;
+            }
+        }
+        List<Spot> targets = given.stream().sorted(Comparator.comparingDouble(Spot::x)).toList();
+        List<Spot> srcs = sources.stream().sorted(Comparator.comparingDouble(Spot::x)).toList();
+        // groups of consecutive consumers, one per source, each fed exactly
+        List<List<Spot>> groups = new ArrayList<>();
+        float load = 0;
+        int j = 0;
+        for (Spot t : targets) {
+            if (load < t.rate() - 1e-3f) {
+                if (j >= srcs.size() || load > 0.01f + srcs.get(j).rate() * 1e-4f) {
+                    return false;  // sources run out / a rest would have to go on into the next group
+                }
+                load = srcs.get(j).rate();
+                j++;
+                groups.add(new ArrayList<>());
+            }
+            if (load < t.rate() - 1e-3f) {
+                return false;  // one source is not enough for this consumer
+            }
+            groups.getLast().add(t);
+            load = Math.max(0, load - t.rate());
+        }
+        if (j < srcs.size() || load > 0.01f + srcs.get(j - 1).rate() * 0.25f) {
+            return false;  // a source nobody needs / the last one would mostly back up
+        }
+        Resource res = c.resource();
+        for (int g = 0; g < groups.size(); g++) {
+            Spot src = srcs.get(g);
+            List<Spot> group = groups.get(g);
+            if (group.size() == 1) {
+                belt(c.lx(), src.end(), group.getFirst().end(), res, Math.min(src.rate(), group.getFirst().rate()), null);
+            } else {
+                // from the consumer closest to the source to both sides
+                fan(c, src.end(), src.rate(), null, src.x(), group);
+            }
+        }
+        return true;
     }
 
     // The consumers of one row, fed from where the line comes in: a splitter turned to take the line from above sits
