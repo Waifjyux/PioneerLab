@@ -26,7 +26,12 @@ an optimizing planner like Satisfactory Tools is probably the better fit.
   90° corners. Hover a belt to see which belt tier you need.
 - **Connect first, the recipe follows** – link a miner to a smelter and it picks Iron Ingot by itself.
 - **One click for the right numbers** – Auto balance sets the number of machines (and the exact clock speed),
-  Auto setup builds a whole chain like "40 Modular Frames per minute".
+  Auto setup builds a whole chain like "40 Modular Frames per minute" – or as much as you need for "1000 MW of
+  power". Choose what happens with left overs: use them in the factory, burn them, sink them or send them out.
+- **Logistics mode (experimental)** – switch a factory from simple belts to real splitters, mergers and junctions.
+  Auto setup lays the manifolds for you, belts and pipes get a tier (with a max tier you choose) and the factory is
+  simulated like in the game: too small belts, backed up lines and machines that stand still show up right away.
+- **Build cost** – what all the buildings of a factory (or a selection) cost to build.
 - **Plan together** – start a session, send the link and a password to your friends and build the same world at
   the same time. Every change shows up for everybody right away, with the name of who made it floating at the
   machine.
@@ -58,10 +63,12 @@ a server (Docker + automatic HTTPS), see [DEPLOY.md](DEPLOY.md).
 ## Roadmap
 
 - [x] shared sessions (plan together with a link)
-- [ ] belt / pipe tier per connection with a warning when it is too slow
-- [ ] splitters, mergers and storage as buffers
+- [x] belt / pipe tier per connection with a warning when it is too slow (logistics mode)
+- [x] splitters and mergers (logistics mode)
+- [x] reuse, burn or sink byproducts in Auto setup
+- [ ] smart / programmable splitters, priority mergers, storage as buffers
 - [ ] transport type between factories (belt, train, truck, drone)
-- [ ] smarter planning (fewest buildings / least power, reuse of byproducts)
+- [ ] smarter planning (fewest buildings / least power)
 
 ## Hobby project
 
@@ -83,8 +90,8 @@ and how it should work, and I review and test the results.
 - **generating and populating the game data** – recipes, machine stats, power values, fuels and extraction rates,
   generated from community data and the game's Docs file and checked against the Docs with scripts and tests
 - the **ui specific backend parts** that go beyond the core backend and only exist for the editor: connection
-  handling, machines without a recipe, auto balance, belt / pipe tiers, the alternate recipe settings and the
-  Plan together sessions
+  handling, machines without a recipe, auto balance, belt / pipe tiers, the alternate recipe settings, the
+  Plan together sessions and the logistics mode (simulation, layout and belt routing)
 - most of the tests
 
 If you find a wrong value or a bug, please [open an issue](https://github.com/Waifjyux/PioneerLab/issues/new/choose) and attach your save file
