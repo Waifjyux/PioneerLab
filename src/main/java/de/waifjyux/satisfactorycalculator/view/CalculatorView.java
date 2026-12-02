@@ -332,6 +332,14 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
                         .ifPresent(m -> m.setPosition(position.x(), position.y()));
             }
         }
+        java.util.Set<String> movedParts = new java.util.HashSet<>();
+        event.nodes().forEach(n -> movedParts.add(n.id()));
+        for (int i = 0; i < state.getSave().getFactories().size(); i++) {
+            Factory factory = state.getSave().getFactories().get(i);
+            if (factory.isLogisticsMode()) {
+                takeParts(i, factory, before, movedParts);
+            }
+        }
         String problem = layoutProblem();
         if (problem != null) {
             for (Factory factory : state.getSave().getFactories()) {
@@ -357,6 +365,49 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
         }
         // the factory boxes grow / shrink around their machines (a move can be undone like every other change)
         state.dataChanged();
+    }
+
+    // Logistics mode: a moved machine takes its own splitters / mergers along (user 2026-12-02: "select several and
+    // move does not work" - the machines moved, their manifold parts stayed behind and the belts ran across the whole
+    // factory). Its own = wired to it and right above / below it (the free rows of its manifold, within its width).
+    // Parts the user dragged himself stay where he put them.
+    private static void takeParts(int index, Factory factory, Map<Object, double[]> before, java.util.Set<String> dragged) {
+        de.waifjyux.satisfactorycalculator.backend.logistics.Logistics lx = factory.getLogistics();
+        for (FactoryMachine m : factory.getMachines()) {
+            double[] old = before.get(m);
+            if (old == null || (old[0] == m.getX() && old[1] == m.getY())) {
+                continue;
+            }
+            double dx = m.getX() - old[0];
+            double dy = m.getY() - old[1];
+            double width = LogisticsGrid.width(m);
+            double height = LogisticsGrid.height();
+            for (Part p : lx.getParts()) {
+                double[] was = before.get(p);
+                if (was == null || was[0] != p.getX() || was[1] != p.getY() || dragged.contains("p:" + index + ":" + p.getId())) {
+                    continue;  // already moved (by the user or with another machine)
+                }
+                boolean under = was[0] + SUB_WIDTH > old[0] && was[0] < old[0] + width
+                        && ((was[1] >= old[1] - LogisticsGrid.FREE_ROWS * SUB_HEIGHT && was[1] < old[1])
+                        || (was[1] >= old[1] + height && was[1] < old[1] + height + LogisticsGrid.FREE_ROWS * SUB_HEIGHT));
+                if (under && wired(lx, p.getId(), m.getId())) {
+                    p.setX(was[0] + dx);
+                    p.setY(was[1] + dy);
+                }
+            }
+        }
+    }
+
+    // the part has a belt from / to the machine
+    private static boolean wired(de.waifjyux.satisfactorycalculator.backend.logistics.Logistics lx, int part, int machine) {
+        for (Belt b : lx.getBelts()) {
+            boolean partEnd = (b.from().kind() == End.Kind.PART && b.from().id() == part) || (b.to().kind() == End.Kind.PART && b.to().id() == part);
+            boolean machineEnd = (b.from().kind() == End.Kind.MACHINE && b.from().id() == machine) || (b.to().kind() == End.Kind.MACHINE && b.to().id() == machine);
+            if (partEnd && machineEnd) {
+                return true;
+            }
+        }
+        return false;
     }
 
     // ---------- Auto setup ----------
