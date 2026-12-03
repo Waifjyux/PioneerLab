@@ -66,10 +66,20 @@ final class LegalPages {
                     + "Legal basis: Art. 6 (1) (f) GDPR (legitimate interest in running the site securely)."));
 
             page.add(new H2("While you build"));
-            page.add(new Paragraph("Your world is kept in the memory of the server for your session (a technically "
-                    + "necessary session cookie, JSESSIONID, connects your browser to it). It is not stored on disk, not "
-                    + "shared and deleted 10 minutes after you leave the site. Save it yourself with World → Save (as a file or text). "
+            page.add(new Paragraph("While the page is open, a technically necessary session cookie (JSESSIONID) "
+                    + "connects your browser to the server. It ends 10 minutes after you leave the site. "
                     + "Legal basis: Art. 6 (1) (f) GDPR and § 25 (2) TDDDG (necessary for the service you asked for)."));
+
+            page.add(new H2("Your worlds"));
+            page.add(new Paragraph("As soon as you change something, your world is stored as a file on this server, so "
+                    + "it is still there the next time you come (up to 10 worlds). To know which worlds are yours, your "
+                    + "browser gets a random code (cookie and local storage \"pl-owner\"); the server only keeps a "
+                    + "fingerprint (hash) of that code together with the list of your worlds and Plan together sessions "
+                    + "and their names. There is no account, no name, no e-mail; the code is not linked to your IP "
+                    + "address. Whoever has the code can open your worlds, so only give it to your other devices "
+                    + "(world menu → Your worlds on another device, where you can also make a new code). A world is "
+                    + "deleted two years after it was last opened, or at once when you delete it in the world menu. "
+                    + "Legal basis: Art. 6 (1) (b) GDPR and § 25 (2) TDDDG (necessary to keep the worlds you build)."));
 
             page.add(new H2("Plan together"));
             page.add(new Paragraph("Only if you start or join a \"Plan together\" session: the world of the session, its "

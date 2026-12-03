@@ -189,24 +189,39 @@ class SelectionBar extends Div {
         name.setWidth("260px");
         add(title("Factory"), name, modeSwitch(factory));
         shownLogistics = factory.isLogisticsMode();
-        if (factory.isLogisticsMode() && !factory.getMachines().isEmpty()) {
-            Button again = new Button("Lay belts again", VaadinIcon.REFRESH.create());
-            again.addThemeVariants(ButtonVariant.LUMO_TERTIARY);
-            again.setTooltipText("Removes all belts, splitters and mergers of this factory and lays them again as "
-                    + "manifolds (e.g. after you added machines). Pick the highest belt / pipe you have first.");
-            add(again, layAgainPopover(factory, again));
-        }
         if (factory.getMachines().isEmpty()) {
             // only for an empty factory, it builds a whole chain
             Button auto = new Button("Auto setup", VaadinIcon.MAGIC.create(), e -> autoSetup.accept(state.getSelectedFactoryIndex()));
             auto.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
             auto.setTooltipText("Plan and build a production chain, e.g. 40 Modular Frames per minute");
             add(auto);
-        } else if (!factory.isLogisticsMode()) {
+        } else {
+            // the actions of both modes in one slot, only the ones of this mode visible: the bar keeps its width when
+            // the mode is switched (it is centred, the Simple / Logistics buttons would jump away from the mouse)
+            Div simpleActions = new Div();
+            Div lxActions = new Div();
+            for (Div set : List.of(simpleActions, lxActions)) {
+                set.addClassName("pl-mode-actions-set");
+            }
+            simpleActions.getElement().getClassList().set("pl-mode-hidden", factory.isLogisticsMode());
+            lxActions.getElement().getClassList().set("pl-mode-hidden", !factory.isLogisticsMode());
+            (factory.isLogisticsMode() ? simpleActions : lxActions).getElement().setAttribute("aria-hidden", "true");
+
+            Button again = new Button("Lay belts again", VaadinIcon.REFRESH.create());
+            again.addThemeVariants(ButtonVariant.LUMO_TERTIARY);
+            again.setTooltipText("Removes all belts, splitters and mergers of this factory and lays them again as "
+                    + "manifolds (e.g. after you added machines). Pick the highest belt / pipe you have first.");
+            lxActions.add(again);
+            if (factory.isLogisticsMode()) {
+                lxActions.add(layAgainPopover(factory, again));
+            }
             // nothing goes to the factory ports by itself, only when asked for; the button is only there when
             // a machine still misses something or has something left (gone again once everything is connected)
             if (shownCanConnect) {
                 Button ports = new Button("Connect to ports", VaadinIcon.CONNECT.create(), e -> {
+                    if (state.getFactory().isLogisticsMode()) {
+                        return;
+                    }
                     int changed = state.getFactory().connectPorts(state.getSettings());
                     if (changed == 0) {
                         Notifications.info("Nothing is missing or left over");
@@ -218,19 +233,25 @@ class SelectionBar extends Div {
                 ports.addThemeVariants(ButtonVariant.LUMO_TERTIARY);
                 ports.setTooltipText("Everything machines still miss comes from the input port (top), everything left over "
                         + "goes to the output port (bottom). Only now, later changes are not connected by themselves.");
-                add(ports);
+                simpleActions.add(ports);
             }
             // next to Connect to ports (the opposite action), also when everything is connected already
             if (shownPorts) {
                 Button unlink = new Button("Remove ports", VaadinIcon.UNLINK.create(), e -> {
+                    if (state.getFactory().isLogisticsMode()) {
+                        return;
+                    }
                     int removed = state.getFactory().removePorts();
                     Notifications.success(removed + " port belt" + (removed > 1 ? "s" : "") + " removed");
                     state.dataChanged();
                 });
                 unlink.addThemeVariants(ButtonVariant.LUMO_TERTIARY);
                 unlink.setTooltipText("Removes every belt to / from the factory ports (input and output)");
-                add(unlink);
+                simpleActions.add(unlink);
             }
+            Div slot = new Div(simpleActions, lxActions);
+            slot.addClassName("pl-mode-actions");
+            add(slot);
         }
         if (!factory.getMachines().isEmpty()) {
             // empties the box (user 2026-12-01: to try another Auto setup without deleting and placing the factory

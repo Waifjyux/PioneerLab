@@ -239,7 +239,7 @@ class AutoSetupDialog extends Dialog {
         alternates.row.add(editPicked);
         altHint.addClassName("pl-auto-card-hint");
         miner = new Seg<>("", List.of(Machines.MINER_MK1, Machines.MINER_MK2, Machines.MINER_MK3),
-                m -> m.getMachine().getName().replace("Miner ", ""), Machines.MINER_MK1, m -> replan());
+                m -> m.getMachine().getName().replace("Miner ", ""), settings.minerTier(), m -> replan());
         quality = new Seg<>("", List.of(ResourceQuality.values()), Format::quality, ResourceQuality.NORMAL,
                 q -> replan());
         exactClock = new Seg<>("", List.of(true, false),

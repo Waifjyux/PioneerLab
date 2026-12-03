@@ -10,11 +10,14 @@ import com.vaadin.flow.component.DetachEvent;
 import com.vaadin.flow.router.BeforeEvent;
 import com.vaadin.flow.router.HasUrlParameter;
 import com.vaadin.flow.router.NotFoundException;
-import com.vaadin.flow.router.OptionalParameter;
+import com.vaadin.flow.router.WildcardParameter;
 import com.vaadin.flow.router.PageTitle;
 import com.vaadin.flow.router.Route;
 import de.waifjyux.satisfactorycalculator.backend.session.PlanSession;
 import de.waifjyux.satisfactorycalculator.backend.session.PlanSessions;
+import de.waifjyux.satisfactorycalculator.backend.session.PrivateWorld;
+import de.waifjyux.satisfactorycalculator.backend.session.PrivateWorlds;
+import de.waifjyux.satisfactorycalculator.backend.session.Profile;
 import de.waifjyux.satisfactorycalculator.backend.machine.MachineQualityPowerProduction;
 import de.waifjyux.satisfactorycalculator.backend.machine.MachineResourceExtraction;
 import de.waifjyux.satisfactorycalculator.backend.machine.Machines;
@@ -50,7 +53,9 @@ import java.util.Map;
 /**
  * The calculator: the whole screen is the grid. Machine palette on the left edge and world settings on the right
  * edge slide in on hover, the settings of the selected thing appear as a bar at the bottom.
- * "/" = the own world of the visitor, "/{uuid}" = a Plan together session (name + password first, see PlanLogin).
+ * "/" = the private world of this browser used last (an unsaved one if there is none, stored with its first change),
+ * "/w/{uuid}" = a private world (only for the browser that owns it, see Owner), "/{uuid}" = a Plan together session
+ * (name + password first, see PlanLogin).
  */
 @Route("")
 @PageTitle("PioneerLab")
@@ -86,6 +91,7 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
     // login of a Plan together session)
     private CalculatorState state;
     private final PlanSessions sessions;
+    private final PrivateWorlds worlds;
     private final FactoryGraph graph = new FactoryGraph();
     // counts up with every model, so the client also re-renders when nothing changed (e.g. an undone move)
     private long modelVersion;
@@ -93,14 +99,21 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
     private boolean shown;
     private boolean viewAttached;
 
-    public CalculatorView(PlanSessions sessions) {
+    public CalculatorView(PlanSessions sessions, PrivateWorlds worlds) {
         this.sessions = sessions;
+        this.worlds = worlds;
         setSizeFull();
         addClassName("pl-app");
     }
 
     @Override
-    public void setParameter(BeforeEvent event, @OptionalParameter String parameter) {
+    public void setParameter(BeforeEvent event, @WildcardParameter String path) {
+        String parameter = path == null || path.isEmpty() ? null : path;
+        // the unsaved world became a private world: only the address changed (replaceState), nothing to do
+        if (shown && state != null && state.getWorld() != null && ("w/" + state.getWorld().getId()).equals(parameter)) {
+            shownParameter = parameter;
+            return;
+        }
         if (shown) {
             // another address in the same view (e.g. browser back, "Back to PioneerLab" on "Session not found"): start
             // fresh at that address. Not reload(): after a router link the address bar still shows the old address
@@ -110,13 +123,33 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
             }
             return;
         }
-        shown = true;
-        shownParameter = parameter;
+        Profile profile = worlds.profile(Owner.key());
         if (parameter == null) {
+            // the world used last; "/" stays the address of the unsaved world when there is none
+            String last = profile == null ? null : profile.getWorlds().stream().map(Profile.Entry::id)
+                    .filter(id -> worlds.open(profile, id) != null).findFirst().orElse(null);
+            if (last != null) {
+                event.forwardTo("w/" + last);
+                return;
+            }
+            shown = true;
+            shownParameter = null;
             if (isBusy(VaadinSession.getCurrent().getAttribute(CalculatorState.class) == null)) {
                 return;
             }
-            show(CalculatorState.forSession());
+            show(CalculatorState.unsaved(worlds, profile));
+            return;
+        }
+        shown = true;
+        shownParameter = parameter;
+        if (parameter.startsWith("w/")) {
+            String worldId = PlanSessions.normalize(parameter.substring(2));
+            PrivateWorld world = worldId == null ? null : worlds.open(profile, worldId);
+            if (world == null) {
+                add(PlanLogin.worldNotFound());
+                return;
+            }
+            show(CalculatorState.forWorld(worlds, profile, world));
             return;
         }
         String id = PlanSessions.normalize(parameter);
@@ -137,9 +170,12 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
             existing = CalculatorState.joinPlan(plan, plan.nameTaken(name) ? plan.suggestName() : name);
         }
         if (existing != null) {
+            worlds.touchTogether(profile, id, null);
+        }
+        if (existing != null) {
             show(existing);
         } else if (!isBusy(true)) {
-            add(new PlanLogin(sessions, id, logged -> {
+            add(new PlanLogin(sessions, worlds, id, logged -> {
                 removeAll();
                 show(logged);
             }));
@@ -160,6 +196,13 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
 
     @Override
     protected void onAttach(AttachEvent event) {
+        // the key of this browser is renewed; when only localStorage still had it (cookie gone), the page is loaded
+        // again, now with the worlds of this browser
+        Owner.refresh(event.getUI(), () -> {
+            if (worlds.profile(Owner.key()) != null) {
+                event.getUI().getPage().reload();
+            }
+        });
         if (state != null && !viewAttached) {
             viewAttached = true;
             state.attachView(event.getUI());
@@ -185,7 +228,7 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
         // top bar, below it the grid with the drawers and the selection bar on top
         Div stage = new Div(graph, new WorldPanel(state), new TablePanel(state), new SelectionBar(state, this::openAutoSetup, this::duplicateSelection, this::logisticsAction));
         stage.addClassName("pl-stage");
-        add(new TopBar(state, sessions), stage);
+        add(new TopBar(state, sessions, worlds), stage);
         getElement().getClassList().set("pl-plan-mode", state.isPlanTogether());
 
         graph.onMove(this::moved);

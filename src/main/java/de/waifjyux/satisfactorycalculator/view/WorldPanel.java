@@ -58,6 +58,7 @@ class WorldPanel extends Div {
     private final Select<AltRecipes> altRecipes = new Select<>();
     private final Button pickAlternates = new Button(VaadinIcon.LIST_SELECT.create(), e -> alternatesDialog());
     // fastest belt / pipe the player has (user 2026-12-03): used by Auto setup and Lay belts again
+    private final MinerPicker miners;
     private final TierPicker belts;
     private final TierPicker pipes;
     private boolean updating;
@@ -100,6 +101,7 @@ class WorldPanel extends Div {
         });
         pickAlternates.setWidthFull();
 
+        miners = new MinerPicker("Miners", state.getSettings().minerTier(), this::setMiner);
         belts = new TierPicker("Belts", false, state.getSettings().beltLimit(), t -> setTiers(t, null));
         pipes = new TierPicker("Pipes", true, state.getSettings().pipeLimit(), t -> setTiers(null, t));
 
@@ -112,7 +114,7 @@ class WorldPanel extends Div {
 
         Div content = new Div(saveName,
                 section("Your progress", "What you have unlocked in the game. Auto setup only plans with these."),
-                belts, pipes, altRecipes, pickAlternates,
+                miners, belts, pipes, altRecipes, pickAlternates,
                 section("World rules", "Advanced game settings of your save (1 = normal)."),
                 recipeCost, powerConsumption, buttons(), links);
         content.addClassName("pl-drawer-content");
@@ -134,6 +136,17 @@ class WorldPanel extends Div {
         Div section = new Div(name, text);
         section.addClassName("pl-world-section");
         return section;
+    }
+
+    // Mk.1 = nothing stored (like old saves)
+    private void setMiner(de.waifjyux.satisfactorycalculator.backend.machine.Machines miner) {
+        if (updating) {
+            return;
+        }
+        state.getSettings().setMiner(miner == de.waifjyux.satisfactorycalculator.backend.machine.Machines.MINER_MK1 ? null : miner);
+        state.dataChanged();
+        Notifications.info("Auto setup now starts with the " + miner.getMachine().getName()
+                + ". Factories that are already built stay as they are.");
     }
 
     // the fastest tier = "everything" (null, like old saves)
@@ -162,11 +175,23 @@ class WorldPanel extends Div {
         Button load = new Button("Load", VaadinIcon.UPLOAD.create(), e -> loadDialog());
         load.setWidthFull();
 
-        Button newSave = new Button("New world", VaadinIcon.FILE_ADD.create(), e -> ConfirmDialogs.confirm(
-                "Start a new world?", state.isPlanTogether()
-                        ? "The world is emptied for everybody in the session (Undo brings it back)."
-                        : "Everything that is not saved (copied) is lost.", "New world",
-                () -> state.setSave(new FactorySave(state.isPlanTogether() ? state.getSave().getName() : "My save"))));
+        // own worlds: a new world next to this one (world menu); a session is emptied for everybody instead
+        Button newSave = new Button("New world", VaadinIcon.FILE_ADD.create(), e -> {
+            if (!state.isPlanTogether() && state.getWorlds() != null && state.getWorld() != null) {
+                try {
+                    getUI().ifPresent(ui -> ui.getPage().setLocation("/w/" + CalculatorState.createWorld(state.getWorlds(), state)));
+                } catch (de.waifjyux.satisfactorycalculator.backend.session.PrivateWorlds.LimitException ex) {
+                    Notifications.error(ex.getMessage());
+                }
+                return;
+            }
+            ConfirmDialogs.confirm("Start a new world?", state.isPlanTogether()
+                            ? "The world is emptied for everybody in the session (Undo brings it back)."
+                            : "This world is emptied (Undo brings it back).", "New world",
+                    () -> state.setSave(new FactorySave(state.isPlanTogether() ? state.getSave().getName() : "My world")));
+        });
+        newSave.setTooltipText(state.isPlanTogether() ? "Empties the world of the session"
+                : "An empty world next to this one, switch in the world menu (next to the world name)");
         newSave.addThemeVariants(ButtonVariant.LUMO_TERTIARY);
         newSave.setWidthFull();
 
@@ -307,6 +332,7 @@ class WorldPanel extends Div {
         saveName.setValue(state.getSave().getName() == null ? "" : state.getSave().getName());
         getters.forEach((select, getter) -> select.setValue(getter.apply(state.getSettings())));
         altRecipes.setValue(state.getSettings().getAltRecipes());
+        miners.setValue(state.getSettings().minerTier());
         belts.setValue(state.getSettings().beltLimit());
         pipes.setValue(state.getSettings().pipeLimit());
         updating = false;

@@ -12,6 +12,9 @@ import com.vaadin.flow.component.Component;
 import com.vaadin.flow.server.VaadinSession;
 import de.waifjyux.satisfactorycalculator.backend.ui.SaveLimits;
 import de.waifjyux.satisfactorycalculator.backend.session.PlanSession;
+import de.waifjyux.satisfactorycalculator.backend.session.PrivateWorld;
+import de.waifjyux.satisfactorycalculator.backend.session.PrivateWorlds;
+import de.waifjyux.satisfactorycalculator.backend.session.Profile;
 import com.vaadin.flow.component.UI;
 import lombok.Getter;
 
@@ -30,6 +33,10 @@ import java.util.function.Consumer;
  * Plan together: a visitor has one state for the own world (forSession) and one per joined session (forPlan). In a
  * session every change is published to the {@link PlanSession} (the others get it pushed), undo / redo is the history
  * of the session (last change of anybody) and changes of the others come in through {@link #applyRemote}.
+ * <p>
+ * Private worlds: every own world is stored on the server ({@link PrivateWorlds}, two years). A state per opened world
+ * (forWorld); "/" without any world is an unsaved state (forSession) that becomes a private world with its first
+ * change (then the address changes to /w/{id}).
  */
 @Getter
 class CalculatorState {
@@ -41,7 +48,8 @@ class CalculatorState {
 
     // what changed, so the selection bar only rebuilds when the selection changes (keeps focus in its fields).
     // DISPLAY = only how things are shown (icon style), everything that shows pictures is drawn again
-    enum Change { DATA, SELECTION, SAVE, DISPLAY }
+    // WORLDS = the list of worlds of this browser changed (an unsaved world was stored)
+    enum Change { DATA, SELECTION, SAVE, DISPLAY, WORLDS }
 
     private FactorySave save;
     private Integer selectedFactoryIndex;     // factory of the selection (also set when a machine / connection is selected)
@@ -68,12 +76,18 @@ class CalculatorState {
     // the open views of this state (several tabs), changes of the others are put into their UIs
     private final List<UI> uis = new java.util.concurrent.CopyOnWriteArrayList<>();
     private final List<Runnable> presenceListeners = new ArrayList<>();
+    // private world (null: Plan together, or not stored yet), the store and the profile of this browser
+    private PrivateWorld world;
+    private PrivateWorlds worlds;
+    private Profile profile;
+    private boolean limitWarned;
 
     record RemoteMark(PlanSession.Mark mark, long version, long time) {
     }
 
     private static final String GAME_PICTURES = "pl-game-pictures";
     private static final String PLAN_STATES = "pl-plan-states";
+    private static final String WORLD_STATES = "pl-world-states";
 
     CalculatorState() {
         setSave(new FactorySave("My save"));
@@ -88,6 +102,109 @@ class CalculatorState {
             session.setAttribute(CalculatorState.class, state);
         }
         return state;
+    }
+
+    // "/" without a stored world: becomes a private world of this browser with its first change
+    static CalculatorState unsaved(PrivateWorlds worlds, Profile profile) {
+        CalculatorState state = forSession();
+        state.worlds = worlds;
+        state.profile = profile;
+        return state;
+    }
+
+    // the state of an opened private world (kept in the browser session with its undo history); loaded again when the
+    // world was changed somewhere else (another browser with the same code)
+    static CalculatorState forWorld(PrivateWorlds worlds, Profile profile, PrivateWorld world) {
+        java.util.Map<String, CalculatorState> states = worldStates();
+        CalculatorState state = states.get(world.getId());
+        if (state == null) {
+            state = new CalculatorState();
+            states.put(world.getId(), state);
+        }
+        state.worlds = worlds;
+        state.profile = profile;
+        if (state.world != world || !world.getJson().equals(state.current)) {
+            state.world = world;
+            state.loadWorld();
+        }
+        return state;
+    }
+
+    // the state of a world is not needed any more (deleted)
+    static void forgetWorld(String id) {
+        worldStates().remove(id);
+    }
+
+    // states of the private worlds opened in this browser session, by world id
+    @SuppressWarnings("unchecked")
+    private static java.util.Map<String, CalculatorState> worldStates() {
+        VaadinSession session = VaadinSession.getCurrent();
+        java.util.Map<String, CalculatorState> states = (java.util.Map<String, CalculatorState>) session.getAttribute(WORLD_STATES);
+        if (states == null) {
+            states = new java.util.concurrent.ConcurrentHashMap<>();
+            session.setAttribute(WORLD_STATES, states);
+        }
+        return states;
+    }
+
+    // the world as it is stored; a broken file opens as an empty world (the next change overwrites it)
+    private void loadWorld() {
+        String json = world.getJson();
+        FactorySave loaded;
+        try {
+            loaded = FactorySave.fromJson(json);
+        } catch (RuntimeException ex) {
+            loaded = new FactorySave("My world");
+        }
+        save = loaded;
+        undo.clear();
+        redo.clear();
+        current = json;
+        clear();
+        recentMachines.clear();
+    }
+
+    // the private world of this state is stored on the server with every change; an unsaved world ("/") becomes one
+    private void persist() {
+        if (worlds == null || plan != null) {
+            return;
+        }
+        if (world != null) {
+            PrivateWorld now = worlds.update(profile, world, current, save.getName());
+            if (now != null) {
+                world = now;
+            }
+            return;
+        }
+        try {
+            if (profile == null) {
+                profile = worlds.profileOrCreate(Owner.ensure());
+            }
+            world = worlds.create(profile, current, save.getName());
+        } catch (PrivateWorlds.LimitException ex) {
+            if (!limitWarned) {
+                limitWarned = true;
+                Notifications.warning("This world is not saved: " + ex.getMessage());
+            }
+            return;
+        }
+        // from now on this state belongs to the stored world: "/" opens the newest world, the address shows this one
+        VaadinSession session = VaadinSession.getCurrent();
+        if (session.getAttribute(CalculatorState.class) == this) {
+            session.setAttribute(CalculatorState.class, null);
+        }
+        worldStates().put(world.getId(), this);
+        UI ui = UI.getCurrent();
+        if (ui != null) {
+            ui.getPage().getHistory().replaceState(null, "w/" + world.getId());
+        }
+        fire(Change.WORLDS);
+    }
+
+    // a new (empty) private world, opened right away; the limit message as LimitException
+    static String createWorld(PrivateWorlds worlds, CalculatorState from) {
+        Profile profile = from.profile != null ? from.profile : worlds.profileOrCreate(Owner.ensure());
+        return worlds.create(profile, new FactorySave("My world").toJson(), "My world").getId();
     }
 
     // the state of this visitor in a Plan together session, null if not logged in there yet (in this browser session)
@@ -201,6 +318,7 @@ class CalculatorState {
         current = save.toJson();
         clear();
         recentMachines.clear();
+        persist();
         fire(Change.SAVE);
     }
 
@@ -240,9 +358,13 @@ class CalculatorState {
     }
 
     private void restore(String json) {
+        boolean changed = !json.equals(current);
         current = json;
         save = FactorySave.fromJson(json);
         clear();
+        if (changed) {
+            persist();
+        }
         fire(Change.SAVE);
     }
 
@@ -260,6 +382,7 @@ class CalculatorState {
         undo.push(current);
         redo.clear();
         current = json;
+        persist();
     }
 
     void selectFactory(int factory) {
@@ -490,6 +613,14 @@ class CalculatorState {
                 (java.util.Map<String, CalculatorState>) VaadinSession.getCurrent().getAttribute(PLAN_STATES);
         if (states != null) {
             states.remove(plan.getId());
+        }
+    }
+
+    // leaves the session with this id in this browser session (if logged in there)
+    static void leavePlan(String id) {
+        CalculatorState state = forPlan(id);
+        if (state != null) {
+            state.leavePlan();
         }
     }
 

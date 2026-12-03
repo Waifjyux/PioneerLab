@@ -367,6 +367,23 @@ html.pl-light[theme] {
     box-shadow: 0 6px 24px var(--pl-shadow);
 }
 
+/* factory bar: the actions of Simple and Logistics in one cell, the hidden set keeps its width (stable bar) */
+.pl-mode-actions {
+    display: grid;
+}
+
+.pl-mode-actions-set {
+    grid-area: 1 / 1;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.pl-mode-actions-set.pl-mode-hidden {
+    visibility: hidden;
+    pointer-events: none;
+}
+
 .pl-selection-title {
     font-weight: 800;
     color: var(--pl-item);
@@ -1031,6 +1048,197 @@ html.pl-light[theme] {
 /* the overlay sits in the shadow dom of the popover, Lumo paints it (and the arrow) with the base color */
 vaadin-popover.pl-settings-popover {
     --lumo-base-color: var(--pl-panel);
+}
+
+/* ---------- World menu (world name in the top bar) ---------- */
+
+.pl-topbar-world-button {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    padding: 4px 6px 4px 8px;
+    border-radius: 6px;
+    border: 1px solid transparent;
+    cursor: pointer;
+    color: var(--pl-text);
+}
+
+.pl-topbar-world-button > vaadin-icon {
+    width: 15px;
+    height: 15px;
+    color: var(--pl-muted, #8a93a0);
+    flex: none;
+}
+
+.pl-topbar-world-button:hover,
+.pl-topbar-world-button:focus-visible,
+.pl-topbar-world-button[aria-expanded="true"] {
+    background: var(--lumo-primary-color-10pct);
+    border-color: var(--pl-panel-border);
+    outline: none;
+}
+
+.pl-topbar-world-arrow {
+    display: flex;
+    color: var(--lumo-primary-text-color);
+}
+
+vaadin-popover.pl-wm-popover {
+    --lumo-base-color: var(--pl-panel);
+}
+
+.pl-wm {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    width: 330px;
+    max-height: calc(100vh - 90px);
+    overflow-y: auto;
+    color: var(--pl-text);
+}
+
+.pl-wm-header {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 4px;
+    font-size: 12px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    color: var(--pl-muted, #8a93a0);
+}
+
+.pl-wm-header > vaadin-icon {
+    width: 14px;
+    height: 14px;
+}
+
+.pl-wm-title {
+    flex: 1;
+}
+
+.pl-wm-count {
+    font-weight: 600;
+    text-transform: none;
+}
+
+.pl-wm-count.pl-wm-full {
+    color: var(--pl-warn, #e5b53a);
+}
+
+.pl-wm-list {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.pl-wm-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 5px 4px 5px 10px;
+    border-radius: 6px;
+    border-left: 3px solid transparent;
+    cursor: pointer;
+}
+
+.pl-wm-row > vaadin-icon {
+    width: 16px;
+    height: 16px;
+    flex: none;
+    color: var(--pl-muted, #8a93a0);
+}
+
+.pl-wm-row:hover {
+    background: var(--lumo-contrast-5pct);
+}
+
+.pl-wm-row.pl-wm-current {
+    cursor: default;
+    background: var(--lumo-primary-color-10pct);
+    border-left-color: var(--lumo-primary-color);
+}
+
+.pl-wm-row.pl-wm-current > vaadin-icon {
+    color: var(--lumo-primary-text-color);
+}
+
+.pl-wm-text {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-width: 0;
+}
+
+.pl-wm-name {
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.pl-wm-sub,
+.pl-wm-note,
+.pl-wm-empty {
+    font-size: 12px;
+    color: var(--pl-muted, #8a93a0);
+    white-space: normal;
+}
+
+.pl-wm-empty {
+    padding: 2px 10px;
+}
+
+.pl-wm-add {
+    align-self: flex-start;
+}
+
+.pl-wm-details {
+    margin-top: 6px;
+    border-top: 1px solid var(--pl-panel-border);
+    font-size: 13px;
+}
+
+.pl-wm-details vaadin-details-summary > span {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.pl-wm-details vaadin-details-summary vaadin-icon {
+    width: 15px;
+    height: 15px;
+}
+
+.pl-wm-code {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.pl-wm-code-row {
+    display: flex;
+    align-items: flex-end;
+    gap: 6px;
+}
+
+.pl-wm-code-row vaadin-text-field {
+    flex: 1;
+    min-width: 0;
+}
+
+.pl-wm-code-row vaadin-text-field.pl-wm-key::part(input-field) {
+    font-family: var(--lumo-font-family-monospace, monospace);
+}
+
+.pl-wm-code > vaadin-button {
+    align-self: flex-start;
+}
+
+.pl-wm-note {
+    margin-top: 2px;
 }
 
 /* ---------- Plan together ---------- */

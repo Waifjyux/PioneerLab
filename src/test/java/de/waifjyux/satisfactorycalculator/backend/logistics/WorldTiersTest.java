@@ -20,6 +20,19 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 // user 2026-12-03: the belts / pipes the player has unlocked are set once in the world
 class WorldTiersTest {
 
+    // user 2026-12-03: the miner the player can build is set in the world too (Auto setup starts with it)
+    @Test
+    void minerTierIsSavedAndMk1ByDefault() {
+        GameSettings settings = new GameSettings();
+        assertEquals(Machines.MINER_MK1, settings.minerTier());
+        assertEquals(Machines.MINER_MK1, GameSettings.fromJson("{}").minerTier());
+        settings.setMiner(Machines.MINER_MK3);
+        assertEquals(Machines.MINER_MK3, GameSettings.fromJson(settings.toJson()).minerTier());
+        // only miners count
+        settings.setMiner(Machines.SMELTER);
+        assertEquals(Machines.MINER_MK1, settings.minerTier());
+    }
+
     @Test
     void worldTiersAreSavedAndUsedWhenAFactorySwitchesToLogistics() {
         GameSettings settings = new GameSettings();

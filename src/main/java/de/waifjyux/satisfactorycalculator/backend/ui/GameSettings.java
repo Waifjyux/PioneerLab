@@ -1,5 +1,6 @@
 package de.waifjyux.satisfactorycalculator.backend.ui;
 
+import de.waifjyux.satisfactorycalculator.backend.machine.Machines;
 import de.waifjyux.satisfactorycalculator.backend.recipe.MachineRecipe;
 import de.waifjyux.satisfactorycalculator.backend.resource.Transport;
 import lombok.Getter;
@@ -37,6 +38,14 @@ public class GameSettings {
     // (user 2026-12-03: set once in the world, used by Auto setup and Lay belts again)
     private Transport maxBelt;
     private Transport maxPipe;
+
+    // best miner the player can build (null = Miner Mk.1, like old saves): what Auto setup starts with
+    // (user 2026-12-03, World -> Your progress)
+    private Machines miner;
+
+    public Machines minerTier() {
+        return miner == Machines.MINER_MK2 || miner == Machines.MINER_MK3 ? miner : Machines.MINER_MK1;
+    }
 
     public Transport beltLimit() {
         return maxBelt == null ? Transport.BELT_MK6 : maxBelt;

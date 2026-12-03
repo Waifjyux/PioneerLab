@@ -15,6 +15,7 @@ import com.vaadin.flow.component.textfield.PasswordField;
 import com.vaadin.flow.component.textfield.TextField;
 import de.waifjyux.satisfactorycalculator.backend.session.PlanSession;
 import de.waifjyux.satisfactorycalculator.backend.session.PlanSessions;
+import de.waifjyux.satisfactorycalculator.backend.session.PrivateWorlds;
 import de.waifjyux.satisfactorycalculator.backend.ui.FactorySave;
 
 import java.util.regex.Matcher;
@@ -31,10 +32,12 @@ class PlanTogetherDialog extends Dialog {
 
     private final CalculatorState state;
     private final PlanSessions sessions;
+    private final PrivateWorlds worlds;
 
-    PlanTogetherDialog(CalculatorState state, PlanSessions sessions) {
+    PlanTogetherDialog(CalculatorState state, PlanSessions sessions, PrivateWorlds worlds) {
         this.state = state;
         this.sessions = sessions;
+        this.worlds = worlds;
         addClassName("pl-plan-dialog");
         setHeaderTitle("Plan together");
         Button close = new Button(VaadinIcon.CLOSE_SMALL.create(), e -> close());
@@ -79,7 +82,7 @@ class PlanTogetherDialog extends Dialog {
         takeWorld.setVisible(factories > 0);
 
         Paragraph keep = new Paragraph("The session stays on the server until nobody logged in to it for half a year. Your own "
-                + "world stays as it is.");
+                + "world stays as it is. You find the session again in the world menu (next to the world name).");
         keep.addClassName("pl-dialog-hint");
 
         Button start = new Button("Start session", VaadinIcon.USERS.create());
@@ -99,8 +102,16 @@ class PlanTogetherDialog extends Dialog {
                 return;
             }
             FactorySave world = takeWorld.getValue() ? state.getSave() : new FactorySave("Our world");
+            if (!worlds.canAddTogether(worlds.profile(Owner.key()), "")) {
+                Notifications.error("You are in " + PrivateWorlds.MAX_TOGETHER + " Plan together sessions already. "
+                        + "Leave one in the world menu (next to the world name) first.");
+                return;
+            }
             try {
                 PlanSession plan = sessions.create(password.getValue(), world.toJson());
+                if (!PlanLogin.addToMenu(worlds, plan, plan.getId())) {
+                    return;
+                }
                 // the host is logged in right away (and remembered in this browser like a join)
                 CalculatorState.joinPlan(plan, name.getValue());
                 PlanLogin.remember(this, plan.getId(), name.getValue().trim(), password.getValue());
@@ -184,28 +195,33 @@ class PlanTogetherDialog extends Dialog {
                 + "is logged in here it starts again (" + sessions.deleteDays() + " days)."));
         kept.addClassName("pl-plan-kept");
 
-        Button leave = new Button("Leave session", VaadinIcon.SIGN_OUT.create(), e -> {
-            state.leavePlan();
-            UI.getCurrent().getPage().setLocation("/");
-        });
-        leave.addThemeVariants(ButtonVariant.LUMO_TERTIARY);
-        leave.setTooltipText("Back to your own world. Name and password stay remembered in this browser (if you "
-                + "kept that checked), with the link you only confirm your name next time.");
-        Button forget = new Button("Leave and forget", VaadinIcon.ERASER.create(), e -> {
-            PlanLogin.remember(this, plan.getId(), null, null);
-            state.leavePlan();
-            UI.getCurrent().getPage().setLocation("/");
-        });
-        forget.addThemeVariants(ButtonVariant.LUMO_TERTIARY, ButtonVariant.LUMO_ERROR);
-        forget.setTooltipText("Leave and remove the saved name and password of this session from this browser "
-                + "(e.g. on a shared computer). The session itself stays.");
-        getFooter().add(forget, leave);
+        Button leave = new Button("Leave session", VaadinIcon.SIGN_OUT.create(), e -> ConfirmDialogs.confirm(
+                "Leave this session?", "It leaves your world menu and the saved password is forgotten in this browser. "
+                        + "The session stays for the others, you can join again with the link and the password.",
+                "Leave", () -> {
+                    leave(this, worlds, plan.getId());
+                    UI.getCurrent().getPage().setLocation("/");
+                }));
+        leave.addThemeVariants(ButtonVariant.LUMO_TERTIARY, ButtonVariant.LUMO_ERROR);
+        leave.setTooltipText("Out of your world menu, saved password forgotten. To switch to another world without "
+                + "leaving, use the world menu next to the world name.");
+        getFooter().add(leave);
 
         Span who = new Span("In the session now");
         who.addClassName("pl-settings-label");
         Div content = new Div(linkRow, id, who, members, hint, kept);
         content.addClassName("pl-plan-form");
         return content;
+    }
+
+    // leaves a session for good in this browser: out of the world menu, saved login forgotten, name free again
+    static void leave(Component on, PrivateWorlds worlds, String id) {
+        PlanLogin.remember(on, id, null, null);
+        de.waifjyux.satisfactorycalculator.backend.session.Profile profile = worlds.profile(Owner.key());
+        if (profile != null) {
+            worlds.removeTogether(profile, id);
+        }
+        CalculatorState.leavePlan(id);
     }
 
     // colored dot + name (+ "you")

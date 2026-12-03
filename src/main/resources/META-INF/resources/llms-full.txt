@@ -10,8 +10,8 @@
   rates and generator fuels are checked against the game's own CommunityResources/Docs file. Seasonal FICSMAS
   recipes, workshop / building recipes, pumps and the Space Elevator are not modelled.
 - Language: English. Runs in any modern desktop browser, needs JavaScript. Not made for phones.
-- Price: free. No ads, no tracking, no account. Worlds are kept in the browser session (10 minutes after the last
-  tab closes) and can be saved as a .json file.
+- Price: free. No ads, no tracking, no account. Your worlds (up to 10) are saved on the server for two
+  years, tied to your browser by a random code (no login); they can also be downloaded as a .json file.
 - Made for beginners: it looks like building in the game, not like a spreadsheet. It is not an optimizer.
 
 ## How the app is laid out

@@ -21,12 +21,14 @@ import de.waifjyux.satisfactorycalculator.backend.ui.GameSettings;
 import de.waifjyux.satisfactorycalculator.backend.resource.Resource;
 import de.waifjyux.satisfactorycalculator.backend.session.PlanSession;
 import de.waifjyux.satisfactorycalculator.backend.session.PlanSessions;
+import de.waifjyux.satisfactorycalculator.backend.session.PrivateWorlds;
 
 /**
  * Bar at the top: logo, world name, a few stats of the whole world (power, factories, buildings) and the settings
  * button: a small menu in the corner with light / dark and the icon style (drawn icons or the game's pictures), both
  * remembered in the browser (localStorage pl-theme / pl-icons). "Plan together" opens host / join, in a session it
- * shows who is in it.
+ * shows who is in it. The world name opens the world menu ({@link WorldMenu}): own worlds and sessions, switch between
+ * them.
  */
 class TopBar extends Div {
 
@@ -40,7 +42,9 @@ class TopBar extends Div {
     private static final String REPO = "https://github.com/Waifjyux/PioneerLab";
 
     private final CalculatorState state;
+    private final PrivateWorlds worlds;
     private final Span worldName = new Span();
+    private final Div worldButton = new Div();
     private final Span balance = stat();
     private final Span consumption = stat();
     private final Span production = stat();
@@ -61,8 +65,9 @@ class TopBar extends Div {
     private final Button plan = new Button("Plan together", VaadinIcon.USERS.create());
     private final Div members = new Div();
 
-    TopBar(CalculatorState state, PlanSessions sessions) {
+    TopBar(CalculatorState state, PlanSessions sessions, PrivateWorlds worlds) {
         this.state = state;
+        this.worlds = worlds;
         addClassName("pl-topbar");
 
         Span logo = new Span();
@@ -74,7 +79,31 @@ class TopBar extends Div {
         appVersion.addClassName("pl-topbar-version");
         appVersion.getElement().setAttribute("title", "PioneerLab version, saves of another version may not load correctly");
         worldName.addClassName("pl-topbar-world");
-        Div brand = new Div(logo, title, appVersion, separator(), worldName);
+        // world name + small arrow = the world menu (own worlds, sessions, switch)
+        Span arrow = new Span(VaadinIcon.CHEVRON_DOWN_SMALL.create());
+        arrow.addClassName("pl-topbar-world-arrow");
+        worldButton.add(state.isPlanTogether() ? VaadinIcon.USERS.create() : VaadinIcon.GLOBE_WIRE.create(), worldName, arrow);
+        worldButton.addClassName("pl-topbar-world-button");
+        worldButton.getElement().setAttribute("role", "button");
+        worldButton.getElement().setAttribute("tabindex", "0");
+        worldButton.getElement().setAttribute("title", "Your worlds and sessions: switch, new world, delete");
+        Popover worldMenu = new Popover();
+        worldMenu.setTarget(worldButton);
+        worldMenu.setPosition(PopoverPosition.BOTTOM_START);
+        worldMenu.addThemeVariants(PopoverVariant.LUMO_ARROW);
+        worldMenu.setAriaLabel("Your worlds");
+        worldMenu.addClassName("pl-wm-popover");
+        Runnable[] fill = new Runnable[1];
+        fill[0] = () -> {
+            worldMenu.removeAll();
+            worldMenu.add(new WorldMenu(state, sessions, worlds, fill[0]));
+        };
+        worldMenu.addOpenedChangeListener(e -> {
+            if (e.isOpened()) {
+                fill[0].run();
+            }
+        });
+        Div brand = new Div(logo, title, appVersion, separator(), worldButton, worldMenu);
         brand.addClassName("pl-topbar-brand");
 
         Div stats = new Div(
@@ -120,7 +149,7 @@ class TopBar extends Div {
         plan.getElement().getClassList().set("pl-plan-active", state.isPlanTogether());
         plan.setTooltipText(state.isPlanTogether() ? "Session link, who is here, leave"
                 : "Plan one world together with friends, live");
-        plan.addClickListener(e -> new PlanTogetherDialog(state, sessions).open());
+        plan.addClickListener(e -> new PlanTogetherDialog(state, sessions, worlds).open());
         members.addClassName("pl-topbar-members");
         if (state.isPlanTogether()) {
             state.addPresenceListener(this, this::updateMembers);
@@ -183,7 +212,7 @@ class TopBar extends Div {
         countdown.addClassName("pl-countdown");
         maintenance.add(mark, new Span(a.message() + " in"), countdown);
         maintenance.getElement().setAttribute("title", a.message() + ": PioneerLab restarts at " + time
-                + " (server time). Copy your world before (World → Save), it is lost then.");
+                + " (server time). Your worlds are saved, just load the page again after it.");
         // the countdown runs in the browser (time left, so a wrong clock on the pc does not matter)
         long leftMs = java.time.Duration.between(java.time.Instant.now(), a.at()).toMillis();
         maintenance.getElement().executeJs("const el = this; clearInterval(el._plTimer); const end = Date.now() + $0;"
@@ -194,7 +223,7 @@ class TopBar extends Div {
                 + "tick(); el._plTimer = setInterval(tick, 1000);", leftMs);
         if (leftMs < 15 * 60_000) {
             Notifications.warning(a.message() + " in " + Math.max(1, leftMs / 60_000)
-                    + " minutes: copy your world now (World → Save)");
+                    + " minutes: your worlds are saved, load the page again after it");
         }
     }
 
@@ -317,6 +346,10 @@ class TopBar extends Div {
         FactorySave save = state.getSave();
         GameSettings settings = save.getSettings();
         worldName.setText(save.getName() == null || save.getName().isBlank() ? "Unnamed world" : save.getName());
+        if (state.isPlanTogether()) {
+            // the world menu shows the name of the session's world as it was seen last
+            worlds.touchTogether(worlds.profile(Owner.key()), state.getPlan().getId(), worldName.getText());
+        }
 
         float used = 0;
         float made = 0;

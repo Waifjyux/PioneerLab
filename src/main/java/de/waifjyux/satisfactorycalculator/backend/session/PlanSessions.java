@@ -102,6 +102,12 @@ public class PlanSessions {
         });
     }
 
+    // the session still exists (in memory or as file), without loading it
+    public boolean exists(String id) {
+        String key = normalize(id);
+        return key != null && (loaded.containsKey(key) || Files.isRegularFile(file(key)));
+    }
+
     // only real uuids (the id becomes a file name), lower case; null otherwise
     public static String normalize(String id) {
         if (id == null) {

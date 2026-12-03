@@ -30,8 +30,8 @@ map) an optimizing planner such as Satisfactory Tools is the better fit.
 
 ## Optional
 
-- [Privacy](https://pioneer-lab.net/privacy): no tracking, no third party content, world kept in memory for 10
-  minutes after leaving
+- [Privacy](https://pioneer-lab.net/privacy): no tracking, no third party content, worlds stored for two years,
+  tied to the browser by a random code, no account
 
 PioneerLab is a non-commercial fan project and not affiliated with Coffee Stain Studios. Satisfactory is a trademark
 of Coffee Stain Studios.

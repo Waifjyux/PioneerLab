@@ -15,6 +15,8 @@ import com.vaadin.flow.component.textfield.PasswordField;
 import com.vaadin.flow.component.textfield.TextField;
 import de.waifjyux.satisfactorycalculator.backend.session.PlanSession;
 import de.waifjyux.satisfactorycalculator.backend.session.PlanSessions;
+import de.waifjyux.satisfactorycalculator.backend.session.PrivateWorlds;
+import de.waifjyux.satisfactorycalculator.backend.session.Profile;
 import de.waifjyux.satisfactorycalculator.backend.ui.FactorySave;
 
 import java.util.function.Consumer;
@@ -23,7 +25,9 @@ import java.util.function.Consumer;
  * First visit of a Plan together link in this browser session: name (suggested "Pioneer2", ... by the number of
  * pioneers in the session) + session password. After that the world of the session opens.
  * Name + password can be remembered in the browser (localStorage {@code pl-plan-<id>} = "name\npassword"): the next
- * time the saved password is checked first and only "Welcome back" with the name (changeable) is shown.
+ * time the saved password is checked first and only "Welcome back" with the name (changeable) is shown. A session that
+ * is in the world menu of this browser (joined before, not left) opens right away with the saved login.
+ * Joining puts the session into the world menu (at most {@link PrivateWorlds#MAX_TOGETHER}).
  */
 class PlanLogin extends Div {
 
@@ -44,17 +48,11 @@ class PlanLogin extends Div {
 
     private boolean verified;  // the saved password was checked already (welcome back)
 
-    PlanLogin(PlanSessions sessions, String id, Consumer<CalculatorState> loggedIn) {
+    PlanLogin(PlanSessions sessions, PrivateWorlds worlds, String id, Consumer<CalculatorState> loggedIn) {
         addClassName("pl-login");
         PlanSession plan = sessions.find(id);
 
-        String world;
-        try {
-            String name = FactorySave.fromJson(plan.getJson()).getName();
-            world = name == null || name.isBlank() ? "Unnamed world" : name;
-        } catch (RuntimeException ex) {
-            world = "Unnamed world";
-        }
+        String world = worldName(plan);
 
         Span badge = new Span(VaadinIcon.USERS.create(), new Span("Plan together"));
         badge.addClassName("pl-login-badge");
@@ -109,10 +107,19 @@ class PlanLogin extends Div {
                 name.setInvalid(true);
                 return;
             }
+            // at most 20 sessions in the world menu of this browser
+            if (!worlds.canAddTogether(worlds.profile(Owner.key()), id)) {
+                Notifications.error("You are in " + PrivateWorlds.MAX_TOGETHER + " Plan together sessions already. "
+                        + "Leave one in the world menu (next to the world name) to join this one.");
+                return;
+            }
             // the address of the visitor (behind the proxy the real one, forward headers in the prod profile)
             PlanSession.Login result = verified ? PlanSession.Login.OK : current.checkPassword(password.getValue(), client());
             switch (result) {
                 case OK -> {
+                    if (!addToMenu(worlds, current, id)) {
+                        return;
+                    }
                     remember(this, id, keep.getValue() ? chosen : null, password.getValue());
                     loggedIn.accept(CalculatorState.joinPlan(current, chosen));
                 }
@@ -127,7 +134,7 @@ class PlanLogin extends Div {
             }
         });
 
-        Anchor home = new Anchor("/", "Back to my own world");
+        Anchor home = new Anchor("/", "Back to my worlds");
         home.addClassName("pl-login-home");
 
         // "Not you?": forget the saved login, back to the normal form
@@ -173,6 +180,14 @@ class PlanLogin extends Div {
                         name.setValue(current.nameTaken(savedName) ? current.suggestName() : savedName);
                     }
                     PlanSession.Login result = current.checkPassword(savedPassword, client());
+                    Profile profile = worlds.profile(Owner.key());
+                    if (result == PlanSession.Login.OK && profile != null && profile.hasTogether(id)
+                            && !savedName.isEmpty() && !current.nameTaken(savedName)) {
+                        // opened from the world menu (joined before): straight in
+                        addToMenu(worlds, current, id);
+                        loggedIn.accept(CalculatorState.joinPlan(current, savedName));
+                        return;
+                    }
                     if (result == PlanSession.Login.OK) {
                         verified = true;
                         password.setValue(savedPassword);
@@ -196,10 +211,45 @@ class PlanLogin extends Div {
                 });
     }
 
+    // the session goes into the world menu of this browser (false + message at the limit)
+    static boolean addToMenu(PrivateWorlds worlds, PlanSession plan, String id) {
+        try {
+            worlds.addTogether(worlds.profileOrCreate(Owner.ensure()), id, worldName(plan));
+            return true;
+        } catch (PrivateWorlds.LimitException ex) {
+            Notifications.error(ex.getMessage());
+            return false;
+        }
+    }
+
+    // name of the world of a session ("Unnamed world" when it has none / can not be read)
+    static String worldName(PlanSession plan) {
+        try {
+            String name = FactorySave.fromJson(plan.getJson()).getName();
+            return name == null || name.isBlank() ? "Unnamed world" : name;
+        } catch (RuntimeException ex) {
+            return "Unnamed world";
+        }
+    }
+
     // the address of the visitor (behind the proxy the real one, forward headers in the prod profile)
     private static String client() {
         String client = com.vaadin.flow.server.VaadinSession.getCurrent().getBrowser().getAddress();
         return client == null ? "?" : client;
+    }
+
+    // a private world that does not exist (any more) or belongs to another browser (not said which: nobody can find
+    // out whether a world exists)
+    static Component worldNotFound() {
+        Div card = new Div(new H2("World not found"),
+                new Paragraph("This world does not exist or belongs to another browser. Worlds open only in the browser "
+                        + "that made them. To open your worlds on another computer, use the device code in the world "
+                        + "menu (next to the world name)."),
+                new Anchor("/", "Back to PioneerLab"));
+        card.addClassName("pl-login-card");
+        Div page = new Div(card);
+        page.addClassName("pl-login");
+        return page;
     }
 
     // the link points to a session that does not exist (any more)
