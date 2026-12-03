@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Satisfactory planner for beginners – how PioneerLab works | PioneerLab</title>
+<meta name="description" content="How to plan your first Satisfactory 1.2 factories with PioneerLab: a free beginner calculator with a grid like in the game, Auto setup for whole production chains, splitters, mergers, belt tiers and power.">
+<link rel="canonical" href="https://pioneer-lab.net/guide.html">
+<link rel="icon" href="icons/favicon.svg">
+<meta name="theme-color" content="#1a1d22">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="PioneerLab">
+<meta property="og:title" content="Satisfactory planner for beginners – how PioneerLab works">
+<meta property="og:description" content="A free Satisfactory 1.2 factory planner for first-time pioneers: grid like in the game, Auto setup, splitters and mergers, belt tiers and power.">
+<meta property="og:url" content="https://pioneer-lab.net/guide.html">
+<meta property="og:image" content="https://pioneer-lab.net/social-preview.png">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">
+{"@context": "https://schema.org", "@graph": [
+ {"@type": "TechArticle", "headline": "Satisfactory planner for beginners – how PioneerLab works",
+  "about": "Planning factories in Satisfactory 1.2 with PioneerLab", "inLanguage": "en",
+  "url": "https://pioneer-lab.net/guide.html", "image": "https://pioneer-lab.net/social-preview.png",
+  "author": {"@type": "Person", "name": "Waifjyux", "url": "https://github.com/Waifjyux"},
+  "isPartOf": {"@type": "WebSite", "name": "PioneerLab", "url": "https://pioneer-lab.net/"}},
+ {"@type": "FAQPage", "mainEntity": [
+  {"@type": "Question", "name": "Is PioneerLab free?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. PioneerLab is free, has no ads, needs no account and is open source (AGPL-3.0). It runs in the browser at pioneer-lab.net."}},
+  {"@type": "Question", "name": "Which version of Satisfactory does PioneerLab use?", "acceptedAnswer": {"@type": "Answer", "text": "Satisfactory 1.2. All 276 machine recipes, machines, power values, extraction rates and generator fuels are checked against the game's own CommunityResources/Docs file."}},
+  {"@type": "Question", "name": "Can PioneerLab plan splitters and mergers?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. In the logistics mode every machine stands on its own and is fed by belts, splitters, mergers and pipe junctions. Auto setup lays the manifolds and the flow is simulated like in the game, so belts that are too small or backed up lines show up right away."}},
+  {"@type": "Question", "name": "How do I calculate how many machines I need?", "acceptedAnswer": {"@type": "Answer", "text": "Open Auto setup in an empty factory, pick the item and the amount per minute (for example 10 Reinforced Iron Plates). PioneerLab plans every step down to the ore, the number of machines and their clock speed, and builds the factory. For a single machine, Auto next to the number of machines sets it from what comes in."}},
+  {"@type": "Question", "name": "Can I plan together with friends?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Plan together starts a session: share the link and a password and everybody edits the same world live, with shared undo."}},
+  {"@type": "Question", "name": "Is PioneerLab an optimizer?", "acceptedAnswer": {"@type": "Answer", "text": "No. PioneerLab is made for first-time pioneers and looks like building in the game. It does not search the best alternate recipes for your whole world; optimizing planners such as Satisfactory Tools do that."}}
+ ]}
+]}
+</script>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; background: #15171b; color: #d6d8dd; font: 17px/1.6 "Segoe UI", Roboto, Arial, sans-serif; }
+  header { border-bottom: 1px solid #2e323a; background: #1a1d22; }
+  .top { max-width: 920px; margin: 0 auto; padding: 12px 24px; display: flex; align-items: center; gap: 14px; }
+  .top a.brand { display: flex; align-items: center; gap: 10px; color: #f2a33a; font-weight: 800; font-size: 20px; text-decoration: none; }
+  .top a.brand img { width: 28px; height: 28px; }
+  .top .go { margin-left: auto; }
+  main { max-width: 920px; margin: 0 auto; padding: 8px 24px 60px; }
+  h1 { color: #fff; font-size: 38px; line-height: 1.2; margin: 36px 0 12px; }
+  h1 span, h2 span { color: #f2a33a; }
+  h2 { color: #fff; font-size: 26px; margin: 48px 0 8px; padding-top: 12px; border-top: 1px solid #2e323a; }
+  h3 { color: #f2c27a; font-size: 19px; margin: 26px 0 4px; }
+  a { color: #f2a33a; }
+  .lead { font-size: 20px; color: #c9ccd3; }
+  .btn { display: inline-block; padding: 10px 20px; border-radius: 10px; background: #f2a33a; color: #1a1d22; font-weight: 700; text-decoration: none; }
+  .btn.ghost { background: transparent; color: #f2a33a; border: 1px solid #f2a33a; }
+  ol li, ul li { margin: 6px 0; }
+  figure { margin: 22px 0; }
+  figure img { display: block; max-width: 100%; height: auto; border-radius: 12px; border: 1px solid #2e323a; }
+  figcaption { font-size: 14px; color: #9a9ca5; margin-top: 6px; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; align-items: start; }
+  @media (max-width: 720px) { .two { grid-template-columns: 1fr; } h1 { font-size: 30px; } }
+  table { border-collapse: collapse; margin: 10px 0; font-size: 15px; }
+  th, td { border: 1px solid #2e323a; padding: 6px 12px; text-align: right; }
+  th { background: #1f2329; color: #fff; }
+  td:first-child, th:first-child { text-align: left; }
+  kbd { background: #23262d; border: 1px solid #3d424d; border-radius: 4px; padding: 0 5px; font-size: 14px; }
+  .note { background: rgba(242,163,58,0.08); border-left: 3px solid #f2a33a; padding: 10px 14px; border-radius: 6px; }
+  dt { color: #fff; font-weight: 700; margin-top: 16px; }
+  dd { margin: 4px 0 0; }
+  footer { border-top: 1px solid #2e323a; color: #9a9ca5; font-size: 14px; }
+  footer div { max-width: 920px; margin: 0 auto; padding: 18px 24px; }
+</style>
+</head>
+<body>
+<header><div class="top">
+  <a class="brand" href="./"><img src="icons/favicon.svg" alt="">PioneerLab</a>
+  <a class="btn go" href="./">Open the planner</a>
+</div></header>
+<main>
+
+<h1>A Satisfactory factory planner for <span>first-time pioneers</span></h1>
+<p class="lead">PioneerLab is a free production calculator for <b>Satisfactory 1.2</b> that looks like building in the
+game: factories on a grid, machines connected with belts and pipes, splitters and mergers, belt tiers and power. It
+runs in the browser – no account, no install, no ads.</p>
+<p><a class="btn" href="./">Start planning</a> &nbsp; <a class="btn ghost" href="https://github.com/Waifjyux/PioneerLab">Source code on GitHub</a></p>
+
+<h2>Your first factory in five steps</h2>
+<ol>
+  <li><b>Make a factory.</b> Open the <i>Build</i> drawer on the left and click <i>New factory</i>. A factory is a box
+      on the grid.</li>
+  <li><b>Let Auto setup plan it.</b> In the empty factory click <i>Auto setup</i>, pick what you want to make and how
+      much per minute, for example <i>10 Reinforced Iron Plates</i>. PioneerLab plans every step down to the ore:
+      which machines, how many and at which clock speed.</li>
+  <li><b>Or build it by hand.</b> Drag a Miner and a Smelter into the box and draw a belt from the miner to the
+      smelter. The smelter picks <i>Iron Ingot</i> by itself – the recipe follows from what you connect.</li>
+  <li><b>Fix the numbers with one click.</b> Select a machine and press <i>Auto</i> next to the number of machines:
+      it sets how many you need for what comes in (and the exact clock speed if you want).</li>
+  <li><b>Build it in the game.</b> Yellow means something does not add up (too much, too little, belt too slow).
+      The hammer shows what all the buildings cost to build.</li>
+</ol>
+
+<div class="two">
+  <figure><img src="screenshots/simple-mode.webp" width="779" height="1144" loading="lazy"
+      alt="PioneerLab simple mode: miners, smelters, constructors and assemblers making Modular Frames, connected with belts">
+    <figcaption>Simple mode: one box per group of machines, belts show the amount per minute.</figcaption></figure>
+  <figure><img src="screenshots/logistics-mode.webp" width="655" height="818" loading="lazy"
+      alt="PioneerLab logistics mode: two miners feeding four smelters through splitters, merged again and split to constructors">
+    <figcaption>Logistics mode: every machine on its own, with splitters and mergers like in the game.</figcaption></figure>
+</div>
+
+<h2>What PioneerLab can do</h2>
+<h3>Build like in the game</h3>
+<p>Factories are boxes on a grid, machines snap into cells, belts and pipes run with 90° corners. Hover a belt to see
+which belt tier (Mk.1 – Mk.6) or pipe tier you need and how full it is. Inputs are on top, outputs at the bottom.</p>
+<h3>Logistics mode: splitters, mergers and manifolds</h3>
+<p>Switch a factory from <i>Simple</i> to <i>Logistics</i> and every machine stands on its own, fed by real
+splitters, mergers, smart splitters (overflow) and pipe junctions. Auto setup lays the manifolds for you, and the flow
+is simulated like in the game: a belt that is too small slows the machines behind it, a line that backs up stops them.
+Pick the highest belt and pipe tier you have unlocked and PioneerLab sticks to it.</p>
+<h3>Auto setup: whole production chains</h3>
+<p>Tell it what you need – items per minute or megawatts of power – and it plans the chain: miners, smelters,
+constructors, assemblers, refineries, generators. Alternate recipes <i>Off</i>, <i>My unlocked</i> or <i>All</i>,
+any step can be brought in from outside instead.</p>
+<h3>Left overs and byproducts</h3>
+<p>Byproducts like Heavy Oil Residue or Polymer Resin do not have to clog your factory: use them in the factory,
+process them into something else, burn them in a generator, put them into an AWESOME Sink or send them out.</p>
+<h3>Power</h3>
+<p>Every factory shows what it uses and makes. Plan generators with their fuel chain (Coal, Fuel, Biomass, Nuclear)
+for a target like 750 MW; overclocking and Somersloops are included in the power numbers.</p>
+<h3>Several factories and friends</h3>
+<p>Link factories (what one has left goes into another), see everything made and used in one table, and use
+<i>Plan together</i> to build one world with your friends live: share a link and a password.</p>
+<h3>Small things that help</h3>
+<ul>
+  <li>Overclocking 1–250 %, Somersloops, Advanced Game Settings multipliers</li>
+  <li>Select several machines (<kbd>Ctrl</kbd> + click / drag), duplicate with <kbd>Ctrl</kbd>+<kbd>D</kbd>,
+      undo / redo with <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd></li>
+  <li>Save the world as a .json file, dark / light mode, drawn icons or the game's own pictures</li>
+</ul>
+
+<h2>Satisfactory numbers for beginners</h2>
+<p>All numbers are from Satisfactory 1.2 and checked against the game's own Docs file. PioneerLab uses them for you,
+but they are good to know in the game.</p>
+<h3>Conveyor belts and pipes</h3>
+<table>
+  <tr><th>Belt</th><th>Mk.1</th><th>Mk.2</th><th>Mk.3</th><th>Mk.4</th><th>Mk.5</th><th>Mk.6</th></tr>
+  <tr><td>Items / min</td><td>60</td><td>120</td><td>270</td><td>480</td><td>780</td><td>1200</td></tr>
+</table>
+<table>
+  <tr><th>Pipeline</th><th>Mk.1</th><th>Mk.2</th></tr>
+  <tr><td>m³ / min</td><td>300</td><td>600</td></tr>
+</table>
+<h3>Ore per minute by node purity</h3>
+<table>
+  <tr><th>Extractor</th><th>Impure</th><th>Normal</th><th>Pure</th></tr>
+  <tr><td>Miner Mk.1</td><td>30</td><td>60</td><td>120</td></tr>
+  <tr><td>Miner Mk.2</td><td>60</td><td>120</td><td>240</td></tr>
+  <tr><td>Miner Mk.3</td><td>120</td><td>240</td><td>480</td></tr>
+  <tr><td>Oil Extractor (crude oil, m³)</td><td>60</td><td>120</td><td>240</td></tr>
+</table>
+<p>Values at 100 % clock speed. A Water Extractor makes 120 m³ water per minute anywhere.</p>
+<h3>Overclocking and power</h3>
+<p>A machine at a higher clock speed makes proportionally more, but its power grows faster: power ≈ base power ×
+clock<sup>1.32</sup>. Two machines at 100 % use less power than one at 200 %. Each Power Shard adds up to 50 % (max
+250 %). Somersloops double the output of a machine (when all slots are filled) and its power use grows by the square.</p>
+<p class="note">Tip from the planner: build a little more than you need and send the rest into an AWESOME Sink.
+A belt that backs up stops the machines in front of it – the logistics mode shows exactly where.</p>
+
+<h2>Questions</h2>
+<dl>
+  <dt>Is PioneerLab free?</dt>
+  <dd>Yes. Free, no ads, no account, open source (AGPL-3.0). It runs at <a href="./">pioneer-lab.net</a> or on your
+      own server.</dd>
+  <dt>Which version of Satisfactory does it use?</dt>
+  <dd>Satisfactory 1.2. All 276 machine recipes, machines, power values, extraction rates and generator fuels are
+      checked against the game's own CommunityResources/Docs file.</dd>
+  <dt>Can it plan splitters and mergers?</dt>
+  <dd>Yes, in the logistics mode (experimental): every machine on its own with real splitters, mergers and pipe
+      junctions, laid out by Auto setup and simulated like in the game.</dd>
+  <dt>How do I calculate how many machines I need?</dt>
+  <dd>Auto setup in an empty factory plans it for a target like 10 Reinforced Iron Plates per minute. For a single
+      machine, <i>Auto</i> next to the number of machines sets it from what comes in.</dd>
+  <dt>Can I plan together with friends?</dt>
+  <dd>Yes. <i>Plan together</i> starts a live session: share the link and a password and everybody edits the same
+      world, with shared undo.</dd>
+  <dt>Is it an optimizer?</dt>
+  <dd>No. PioneerLab is made for first-time pioneers and looks like building in the game. It does not search the best
+      alternate recipes for your whole world – optimizing planners such as Satisfactory Tools do that.</dd>
+</dl>
+
+<p style="margin-top:40px"><a class="btn" href="./">Open PioneerLab</a></p>
+</main>
+<footer><div>
+  PioneerLab is a free, non-commercial fan project and not affiliated with Coffee Stain Studios. Satisfactory is a
+  trademark of Coffee Stain Studios. –
+  <a href="https://github.com/Waifjyux/PioneerLab">GitHub</a> – <a href="privacy">Privacy</a> –
+  <a href="legal-notice">Legal notice</a>
+</div></footer>
+</body>
+</html>

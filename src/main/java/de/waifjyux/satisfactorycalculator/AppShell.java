@@ -8,6 +8,7 @@ import com.vaadin.flow.component.page.Push;
 import com.vaadin.flow.component.page.TargetElement;
 import com.vaadin.flow.server.AppShellSettings;
 import com.vaadin.flow.theme.lumo.Lumo;
+import de.waifjyux.satisfactorycalculator.backend.ui.AppVersion;
 
 /**
  * The html page around the app. Besides styles and favicon it carries everything search engines, link previews
@@ -23,10 +24,21 @@ import com.vaadin.flow.theme.lumo.Lumo;
 @Push
 public class AppShell implements AppShellConfigurator {
 
-    static final String TITLE = "PioneerLab – Satisfactory factory planner for first-time pioneers";
-    static final String DESCRIPTION = "Free production planner for Satisfactory 1.2, made for beginners: build your "
-            + "factories on a grid like in the game, connect machines with belts and see what goes in, what comes out "
-            + "and how much power you need. Auto setup plans whole production chains.";
+    static final String TITLE = "PioneerLab – Satisfactory factory planner & calculator for first-time pioneers";
+    static final String DESCRIPTION = "Free Satisfactory 1.2 calculator and factory planner for beginners: build on a "
+            + "grid like in the game, connect machines with belts, splitters and mergers, and let Auto setup plan whole "
+            + "production chains and power.";
+    // what the app can do, for search engines / LLMs (structured data)
+    static final String FEATURES = String.join("\", \"",
+            "Factory planner on a grid like in the game, belts and pipes with belt tiers Mk.1-6",
+            "The recipe follows from what you connect",
+            "Auto setup plans whole production chains for items per minute or megawatts of power",
+            "Logistics mode with splitters, mergers, manifolds and a flow simulation like in the game",
+            "Byproducts: reuse, process, burn or sink left overs",
+            "Overclocking, Somersloops, alternate recipes, Advanced Game Settings",
+            "Plan together: edit one world live with friends",
+            "Build cost of every factory",
+            "All 276 recipes of Satisfactory 1.2, checked against the game's Docs file");
 
     @Override
     public void configurePage(AppShellSettings settings) {
@@ -41,6 +53,9 @@ public class AppShell implements AppShellConfigurator {
         settings.addMetaTag("twitter:description", DESCRIPTION);
         settings.addMetaTag("twitter:image", url + "/social-preview.png");
         settings.addLink("canonical", url + "/");
+        settings.addMetaTag("keywords", "Satisfactory calculator, Satisfactory planner, Satisfactory production planner, "
+                + "Satisfactory factory planner, Satisfactory 1.2, manifold, splitter, merger, belt tiers, beginner");
+        settings.addMetaTag("robots", "index, follow, max-image-preview:large");
 
         // Open Graph uses property= instead of name=, so it is written as html
         settings.addInlineWithContents(TargetElement.HEAD, Inline.Position.APPEND, """
@@ -52,31 +67,48 @@ public class AppShell implements AppShellConfigurator {
                 <meta property="og:image" content="%3$s/social-preview.png">
                 <meta property="og:image:width" content="1200">
                 <meta property="og:image:height" content="630">
+                <meta property="og:image:alt" content="PioneerLab: a Satisfactory factory with miners, smelters, splitters and mergers">
+                <link rel="alternate" type="text/plain" title="LLM summary" href="%3$s/llms.txt">
                 <script type="application/ld+json">
-                {"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "PioneerLab",
-                 "applicationCategory": "UtilitiesApplication", "operatingSystem": "Web browser",
-                 "description": "%2$s", "url": "%3$s/", "image": "%3$s/social-preview.png",
-                 "offers": {"@type": "Offer", "price": "0", "priceCurrency": "EUR"},
-                 "license": "https://www.gnu.org/licenses/agpl-3.0.html",
-                 "codeRepository": "https://github.com/Waifjyux/PioneerLab"}
+                {"@context": "https://schema.org", "@graph": [
+                 {"@type": "WebSite", "name": "PioneerLab", "url": "%3$s/", "inLanguage": "en"},
+                 {"@type": ["SoftwareApplication", "WebApplication"], "name": "PioneerLab",
+                  "applicationCategory": "GameApplication", "applicationSubCategory": "Satisfactory production planner",
+                  "operatingSystem": "Web browser", "browserRequirements": "Requires JavaScript",
+                  "softwareVersion": "%4$s", "inLanguage": "en", "isAccessibleForFree": true,
+                  "description": "%2$s", "url": "%3$s/", "image": "%3$s/social-preview.png",
+                  "screenshot": ["%3$s/screenshots/logistics-mode.webp", "%3$s/screenshots/simple-mode.webp"],
+                  "featureList": ["%5$s"],
+                  "about": {"@type": "VideoGame", "name": "Satisfactory", "url": "https://www.satisfactorygame.com/"},
+                  "offers": {"@type": "Offer", "price": "0", "priceCurrency": "EUR"},
+                  "license": "https://www.gnu.org/licenses/agpl-3.0.html",
+                  "author": {"@type": "Person", "name": "Waifjyux", "url": "https://github.com/Waifjyux"},
+                  "sameAs": ["https://github.com/Waifjyux/PioneerLab"],
+                  "codeRepository": "https://github.com/Waifjyux/PioneerLab"}
+                ]}
                 </script>
-                """.formatted(TITLE, DESCRIPTION, url), Inline.Wrapping.NONE);
+                """.formatted(TITLE, DESCRIPTION, url, AppVersion.CURRENT, FEATURES), Inline.Wrapping.NONE);
 
         // what crawlers without JavaScript read (hidden for everybody else)
         settings.addInlineWithContents(TargetElement.BODY, Inline.Position.APPEND, """
                 <noscript>
-                  <h1>PioneerLab – Satisfactory factory planner for first-time pioneers</h1>
+                  <h1>PioneerLab – Satisfactory factory planner &amp; calculator for first-time pioneers</h1>
                   <p>%1$s</p>
                   <ul>
                     <li>Build like in the game: factories are boxes on a grid, machines snap into cells, belts and pipes
-                        with 90 degree corners, belt tiers on hover.</li>
+                        with 90 degree corners, belt tiers (Mk.1-6) on hover.</li>
                     <li>Connect first, the recipe follows: link a miner to a smelter and it picks Iron Ingot by itself.</li>
-                    <li>Auto balance sets the number of machines and the clock speed, Auto setup builds a whole chain
-                        like "40 Modular Frames per minute".</li>
-                    <li>Factories together, overview table, overclocking, Somersloops, alternate recipes,
-                        power per factory, save as a file, undo / redo.</li>
+                    <li>Auto setup plans a whole production chain like "10 Reinforced Iron Plates per minute" or
+                        "750 MW of power", Auto balance sets the number of machines and the clock speed.</li>
+                    <li>Logistics mode: splitters, mergers, manifolds and pipe junctions, simulated like in the game
+                        (belts too small, lines backing up).</li>
+                    <li>Left overs and byproducts: reuse, process, burn or sink them.</li>
+                    <li>Plan together: build one world with your friends live.</li>
+                    <li>Factories linked together, overview table, overclocking, Somersloops, alternate recipes,
+                        power per factory, build cost, save as a file, undo / redo.</li>
                     <li>All game data of Satisfactory 1.2 (276 recipes), checked against the game's own Docs file.</li>
                   </ul>
+                  <p><a href="guide.html">How PioneerLab works – a guide for beginners</a></p>
                   <p>PioneerLab needs JavaScript. It is free, open source (AGPL-3.0) and a fan project:
                      <a href="https://github.com/Waifjyux/PioneerLab">github.com/Waifjyux/PioneerLab</a> –
                      <a href="privacy">Privacy</a> – <a href="legal-notice">Legal notice</a></p>

@@ -66,11 +66,14 @@ class HelpDialog extends Dialog {
         }
         add(steps, colors, keys);
 
+        // the static guide (also what search engines find), opened in a new tab
+        Anchor guide = new Anchor("guide.html", "Guide");
+        guide.setTarget(AnchorTarget.BLANK);
         Anchor privacy = new Anchor("privacy", "Privacy");
         privacy.setTarget(AnchorTarget.BLANK);
         Anchor legal = new Anchor("legal-notice", "Legal notice");
         legal.setTarget(AnchorTarget.BLANK);
-        Div links = new Div(privacy, legal);
+        Div links = new Div(guide, privacy, legal);
         links.addClassName("pl-help-links");
         // a small finished world (iron, copper, concrete, coal + biomass power) to look around in
         Button example = new Button("Explore an example", VaadinIcon.EYE.create(), e -> {

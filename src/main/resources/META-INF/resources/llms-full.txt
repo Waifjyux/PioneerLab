@@ -1,0 +1,90 @@
+# PioneerLab – full description
+
+> Free, open source factory planner and production calculator for Satisfactory 1.2, made for first-time pioneers.
+> Web app at https://pioneer-lab.net (no account, no install, no ads). Source: https://github.com/Waifjyux/PioneerLab
+> (AGPL-3.0). Non-commercial fan project, not affiliated with Coffee Stain Studios.
+
+## Facts
+
+- Game version: Satisfactory 1.2. All 276 machine recipes (base and alternate), machines, power values, extraction
+  rates and generator fuels are checked against the game's own CommunityResources/Docs file. Seasonal FICSMAS
+  recipes, workshop / building recipes, pumps and the Space Elevator are not modelled.
+- Language: English. Runs in any modern desktop browser, needs JavaScript. Not made for phones.
+- Price: free. No ads, no tracking, no account. Worlds are kept in the browser session (10 minutes after the last
+  tab closes) and can be saved as a .json file.
+- Made for beginners: it looks like building in the game, not like a spreadsheet. It is not an optimizer.
+
+## How the app is laid out
+
+- The grid in the middle: factories are boxes, every machine (or group of identical machines) sits in one cell.
+  Inputs are on top of a machine, outputs at the bottom. Belts and pipes run with 90 degree corners.
+- Top bar: world name, power of the whole world, undo / redo, Plan together, help (?), settings (dark / light theme,
+  drawn icons or the game's own pictures).
+- Left drawer "Build": machines to drag into a factory, "New factory".
+- Right drawer "World": world name, alternate recipes, belt / pipe tiers you have unlocked, Advanced Game Settings
+  multipliers, new world, save / load.
+- Bottom drawer "Table": factories (power, buildings, needs, has left) and resources (made / used / net per minute).
+- Selection bar at the bottom: the settings of what is selected (factory, machine, belt, link).
+
+## Features and how to use them
+
+### Connect first, the recipe follows
+Drag from the output (bottom) of one machine to the input (top) of another. A machine without a recipe picks the
+recipe that fits what is connected (miner -> smelter = Iron Ingot). The belt amount is set automatically (what the
+source has left, at most what the target needs).
+
+### Auto balance
+Select a machine and press "Auto" next to the number of machines: it sets how many machines are needed for what
+comes in (or for what the consumers need), optionally with the exact clock speed (rounded to 0.0001 % like the game).
+
+### Auto setup (whole production chains)
+In an empty factory press "Auto setup", choose an item and an amount per minute (e.g. 10 Reinforced Iron Plates), or
+choose "Power" and a number of megawatts with a generator and fuel. PioneerLab plans every step down to the ore:
+machines, number, clock speed, miners on the chosen node purity and miner tier. Options: alternate recipes Off / My
+unlocked / All, a recipe per step, "Bring in" (the item comes from outside) or "Make here", exact clock speed or whole
+machines at 100 %. Left overs (byproducts) can be used in the factory, processed into something else, burned in a
+generator, put into an AWESOME Sink or sent out of the factory.
+
+### Logistics mode (experimental)
+A factory can switch between "Simple" and "Logistics". In the logistics mode every single machine is drawn and fed by
+real splitters, mergers, smart splitters set to overflow and pipe junctions. Auto setup lays manifolds; "Lay belts
+again" re-lays them. Belts and pipes get a tier (Mk.1-6, pipe Mk.1-2), limited to the highest tier unlocked in the
+world. The flow is simulated like in the game: splitters share evenly, mergers take evenly, a belt that is too small
+limits the machines behind it, a line that backs up stops the machines in front of it. Limit: 1000 machines per
+factory.
+
+### Factories, ports and links
+A factory has input ports (what it needs from outside) and output ports (what it has left). "Connect to ports" adds
+port belts for everything still missing or left over. Drag from an output port of one factory to an input port of
+another to link them.
+
+### Plan together
+"Plan together" starts a live session: a link plus a password (plain text on purpose, do not use a real password).
+Everybody edits the same world at the same time, names float where somebody changed something, undo / redo is
+shared. Sessions are kept for half a year after the last login.
+
+### More
+- Overclocking 1-250 % (power grows with clock^1.321929), Somersloops (output x (1 + sloops / slots), power x the
+  square of that), Advanced Game Settings (recipe cost, power consumption multipliers).
+- Generators with fuel: Coal, Fuel, Biomass, Nuclear (with waste), Geothermal, Alien Power Augmenter.
+- Build cost of the buildings of a factory or a selection (hammer button), power shards needed.
+- Several machines: Ctrl + click / Ctrl + drag, Ctrl+D duplicates, Delete removes, Ctrl+Z / Ctrl+Y undo / redo.
+- Yellow = hint (too much, too little, belt too slow), never blocking.
+- "Explore an example" in the help dialog loads a starter world.
+
+## Satisfactory numbers used (1.2)
+
+- Belts (items / min): Mk.1 60, Mk.2 120, Mk.3 270, Mk.4 480, Mk.5 780, Mk.6 1200.
+- Pipelines (m³ / min): Mk.1 300, Mk.2 600.
+- Miner Mk.1 per node purity (impure / normal / pure): 30 / 60 / 120 per min; Mk.2 x2, Mk.3 x4.
+- Oil Extractor: 60 / 120 / 240 m³ per min. Water Extractor: 120 m³ per min. Resource Well Extractor: 30 / 60 / 120
+  (water, nitrogen gas), needs a Resource Well Pressurizer.
+
+## Self-hosting
+
+Java 21, `./mvnw spring-boot:run`, then http://localhost:8080. Docker + Caddy setup in DEPLOY.md of the repository.
+
+## Not there (yet)
+
+Transport between factories (trains, trucks, drones), programmable splitters / priority mergers, optimisation (fewest
+buildings / least power), phones, other languages.
