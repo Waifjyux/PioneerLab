@@ -40,12 +40,18 @@ class LogisticsRouteQualityTest {
     }
 
     static Factory build(Resource target, float amount, GameSettings settings) {
+        return build(target, amount, settings, null);
+    }
+
+    static Factory build(Resource target, float amount, GameSettings settings, de.waifjyux.satisfactorycalculator.backend.resource.Transport maxBelt) {
         ProductionPlanner.Plan plan = ProductionPlanner.plan(new ProductionPlanner.Request(target, amount, settings,
                 Map.of(), Set.of(), Machines.MINER_MK1, ResourceQuality.NORMAL, true, Map.of()));
         Factory f = new Factory("q", 0, 0);
         PlanBuilder.build(f, plan);
         f.connectPorts(settings);
-        f.setLogistics(new Logistics());
+        Logistics lx = new Logistics();
+        lx.setMaxBelt(maxBelt);
+        f.setLogistics(lx);
         LogisticsBuilder.toLogistics(f, settings, true);
         f.refresh(settings);
         return f;
@@ -107,5 +113,43 @@ class LogisticsRouteQualityTest {
         System.out.println("TOTAL estimate only: " + before);
         System.out.println("TOTAL routed turns:  " + after);
         assertTrue(after.routed() == after.belts(), "every belt routed");
+    }
+
+    // user 2026-12-02 (40 reinforced plates, belts up to Mk.3: "godless visual clutter"): the lines of a bus that is
+    // too much for one belt run side by side (left sources -> left consumers) and never cross each other
+    @Test
+    void splitLinesStayApart() {
+        GameSettings settings = new GameSettings();
+        Factory f = build(Resource.REINFORCED_IRON_PLATE, 40, settings, de.waifjyux.satisfactorycalculator.backend.resource.Transport.BELT_MK3);
+        Metrics m = measure(f, settings);
+        System.out.println("REINFORCED_IRON_PLATE @40 Mk.3: " + m);
+        f.getLogistics().getResult().instances().forEach((id, ratios) -> {
+            for (float r : ratios) {
+                assertTrue(r > 0.999f, "machine " + id + " runs at " + r);
+            }
+        });
+        assertTrue(m.dirty() == 0, m.toString());
+        assertTrue(m.crossings() <= 15, m.toString());
+        assertTrue(m.bends() <= 50, m.toString());
+    }
+
+    // user 2026-12-03 (Automated Wiring 20 / min, belts up to Mk.3: 960 wire in 5 lines, "rotation of mergers and
+    // splitters not there yet, cluttered"): segmented manifold - one splitter row, the rest of a line goes into the next
+    // one through a merger right above its first consumer. Before: 6 rule breaks, 66 bends, length 18.2k
+    @Test
+    void segmentedLinesAreClean() {
+        GameSettings settings = new GameSettings();
+        Factory f = build(Resource.AUTOMATED_WIRING, 20, settings, de.waifjyux.satisfactorycalculator.backend.resource.Transport.BELT_MK3);
+        Metrics m = measure(f, settings);
+        System.out.println("AUTOMATED_WIRING @20 Mk.3: " + m);
+        f.getLogistics().getResult().instances().forEach((id, ratios) -> {
+            for (float r : ratios) {
+                assertTrue(r > 0.999f, "machine " + id + " runs at " + r);
+            }
+        });
+        assertTrue(m.dirty() == 0, m.toString());
+        assertTrue(m.crossings() <= 15, m.toString());
+        assertTrue(m.bends() <= 56, m.toString());
+        assertTrue(m.length() <= 13000, m.toString());
     }
 }

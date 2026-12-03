@@ -33,6 +33,11 @@ import static de.waifjyux.satisfactorycalculator.backend.logistics.LogisticsGrid
  */
 public final class LogisticsBuilder {
 
+    static boolean FALLBACK = true;  // off only in tests (to see the tidy lines alone)
+    static boolean SEGMENTS = true;  // off only in tests (before / after)
+    // sub rows a segmented manifold may need above its consumers (splitters + mergers of the rest of the line before)
+    private static final int SEGMENT_ROWS = 2;
+
     private LogisticsBuilder() {
     }
 
@@ -50,22 +55,99 @@ public final class LogisticsBuilder {
         if (old != null) {
             lx.setMaxBelt(old.getMaxBelt());
             lx.setMaxPipe(old.getMaxPipe());
+        } else {
+            // a factory switched to the logistics mode: the belts / pipes the player has unlocked (world settings)
+            lx.setMaxBelt(settings.getMaxBelt());
+            lx.setMaxPipe(settings.getMaxPipe());
         }
         factory.setLogistics(lx);
         if (factory.getMachines().isEmpty()) {
             return;
         }
         Map<FactoryMachine, Integer> rowOf = arrange ? arranged(factory, connections, settings) : rows(factory);
+        // the machines as arranged (lanes move rows down: both tries start from here)
+        Map<FactoryMachine, double[]> placed = new HashMap<>();
+        factory.getMachines().forEach(m -> placed.put(m, new double[]{m.getX(), m.getY()}));
+        Map<FactoryMachine, Integer> quantities = new HashMap<>();
+        factory.getMachines().forEach(m -> quantities.put(m, m.getQuantity()));
+        build(factory, connections, settings, leftoversToPort, arrange, rowOf, lx, false);
+        double clean = worst(factory, settings);
+        if (clean < 0.999 && FALLBACK) {
+            // the tidy lines (one manifold per row / source group, user 2026-12-02) do not run everything at full
+            // speed (lines that are full to the brim with a small max tier): the old chained lines instead, if they
+            // do better
+            Logistics tidy = factory.getLogistics();
+            Map<FactoryMachine, double[]> tidyPlaces = new HashMap<>();
+            factory.getMachines().forEach(m -> tidyPlaces.put(m, new double[]{m.getX(), m.getY()}));
+            Logistics second = new Logistics();
+            second.setMaxBelt(lx.getMaxBelt());
+            second.setMaxPipe(lx.getMaxPipe());
+            factory.getMachines().forEach(m -> {
+                m.setPosition(placed.get(m)[0], placed.get(m)[1]);
+                m.setQuantity(quantities.get(m));
+            });
+            factory.setLogistics(second);
+            build(factory, connections, settings, leftoversToPort, arrange, rowOf, second, true);
+            double legacyWorst = worst(factory, settings);
+            if (legacyWorst <= clean + 1e-4) {
+                factory.getMachines().forEach(m -> m.setPosition(tidyPlaces.get(m)[0], tidyPlaces.get(m)[1]));
+                factory.setLogistics(tidy);
+            }
+        }
+    }
+
+    private static void build(Factory factory, List<Connection> connections, GameSettings settings, boolean leftoversToPort,
+                              boolean arrange, Map<FactoryMachine, Integer> rowOf, Logistics lx, boolean legacy) {
         List<Bus> buses = buses(factory, connections, settings, leftoversToPort);
-        Lanes lanes = lanes(buses, rowOf, settings, arrange, lx);
-        Set<String> used = new HashSet<>();
-        Set<String> machineCells = machineCells(factory);
         Map<Integer, List<Bus>> sinkSlot = sinkSlots(factory, buses);
-        for (Bus bus : buses) {
-            build(factory, lx, bus, rowOf, used, machineCells, sinkSlot, connections, settings, lanes);
+        Map<FactoryMachine, double[]> placed = new HashMap<>();
+        factory.getMachines().forEach(m -> placed.put(m, new double[]{m.getX(), m.getY()}));
+        Set<Bus> exclude = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        Set<Bus> flat = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        Map<Bus, Integer> fixed = new java.util.IdentityHashMap<>();
+        for (int attempt = 0; ; attempt++) {
+            Lanes lanes = lanes(buses, rowOf, settings, arrange, lx, exclude, flat, fixed);
+            Set<String> used = new HashSet<>();
+            Set<String> machineCells = machineCells(factory);
+            for (Bus bus : buses) {
+                build(factory, lx, bus, rowOf, used, machineCells, sinkSlot, connections, settings, lanes, legacy);
+            }
+            // rows kept free for a segmented manifold that did not fit after all: laid again without them
+            Set<Bus> failed = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+            failed.addAll(lanes.tall());
+            failed.removeAll(lanes.segmented().keySet());
+            // ... and segmented manifolds without a rest going on need no merger row above the splitters
+            boolean smaller = lanes.segmented().values().stream().anyMatch(h -> h < SEGMENT_ROWS);
+            if ((failed.isEmpty() && !smaller) || attempt > 0) {
+                break;
+            }
+            fixed.putAll(lanes.segmented());
+            exclude.addAll(failed);
+            // one manifold per source: nothing below the sources (no share splitters, no merger line)
+            flat.addAll(lanes.injected());
+            factory.getMachines().forEach(m -> m.setPosition(placed.get(m)[0], placed.get(m)[1]));
+            lx.getParts().clear();
+            lx.getBelts().clear();
         }
         sizeFromFlow(factory, settings);
         LogisticsTidy.tidy(factory, settings);
+    }
+
+    // how fast the slowest machine runs (simulated; sinks / pressurizers do not count)
+    private static double worst(Factory factory, GameSettings settings) {
+        LogisticsSimulation.Result result = LogisticsSimulation.run(factory, settings);
+        double worst = 1;
+        for (FactoryMachine m : factory.getMachines()) {
+            float[] ratios = result.instances().get(m.getId());
+            if (ratios == null || m.isAcceptingAnyItem()
+                    || m.getMachine() == de.waifjyux.satisfactorycalculator.backend.machine.Machines.RESOURCE_WELL_PRESSURIZER) {
+                continue;
+            }
+            for (float v : ratios) {
+                worst = Math.min(worst, v);
+            }
+        }
+        return worst;
     }
 
     // the tiers come from the planned amounts; where more really flows (overflows that pass on what a full line can
@@ -117,8 +199,10 @@ public final class LogisticsBuilder {
 
     // the best layout from the belts: groups one sub column apart (room for the belts going down between them)
     private static Map<FactoryMachine, Integer> arranged(Factory factory, List<Connection> connections, GameSettings settings) {
-        double originX = factory.getMachines().stream().mapToDouble(FactoryMachine::getX).min().orElse(0);
-        double originY = factory.getMachines().stream().mapToDouble(FactoryMachine::getY).min().orElse(0);
+        // on the sub grid (parts are placed on it: a machine off the grid has its connectors between two part rows,
+        // no belt can run straight into it then)
+        double originX = Math.floor(factory.getMachines().stream().mapToDouble(FactoryMachine::getX).min().orElse(0) / SUB_WIDTH) * SUB_WIDTH;
+        double originY = Math.floor(factory.getMachines().stream().mapToDouble(FactoryMachine::getY).min().orElse(0) / SUB_HEIGHT) * SUB_HEIGHT;
         // machines with several inputs / outputs get a free sub column on each side (user 2026-12-01: more room
         // for the belts of complex recipes, but still packed close together); simple ones stay one column apart
         Map<FactoryMachine, FactoryLayout.Place> places = FactoryLayout.arrange(factory.getMachines(), connections, settings,
@@ -172,8 +256,10 @@ public final class LogisticsBuilder {
     // merger chains of its outputs (lane 0 = right below the machines). Manifolds that do not overlap (groups side by
     // side) share a lane. The gap between two rows = output lanes of the upper row + input lanes of the lower one.
     // in / out: bus -> row -> lane, inCount / outCount: row -> lanes
+    // tall: buses with the rows of a segmented manifold, segmented: those that were laid as one (filled when building)
     private record Lanes(Map<Bus, Map<Integer, Integer>> in, Map<Integer, Integer> inCount,
-                         Map<Bus, Map<Integer, Integer>> out, Map<Integer, Integer> outCount) {
+                         Map<Bus, Map<Integer, Integer>> out, Map<Integer, Integer> outCount,
+                         Set<Bus> tall, Map<Bus, Integer> segmented, Set<Bus> injected) {
         int lane(Bus bus, int row) {
             return in.getOrDefault(bus, Map.of()).getOrDefault(row, 0);
         }
@@ -194,9 +280,30 @@ public final class LogisticsBuilder {
         return Math.max(supply, demand) > lx.tiers(bus.resource()).getLast().getPerMinute() * 0.98f;
     }
 
+    // a bus that may be laid as a segmented manifold (see segments): belts, machines of one row feed machines of one
+    // row below, no port (the plan itself is only known when building)
+    private static boolean segmentable(Bus bus, Map<FactoryMachine, Integer> rowOf) {
+        if (!SEGMENTS || bus.resource().isFluid() || bus.fromPort() || bus.toPort() || bus.sources().isEmpty()
+                || bus.targets().isEmpty()) {
+            return false;
+        }
+        Set<Integer> from = new HashSet<>();
+        Set<Integer> to = new HashSet<>();
+        bus.sources().forEach(m -> from.add(rowOf.get(m)));
+        for (FactoryMachine m : bus.targets()) {
+            if (m.isAcceptingAnyItem()) {
+                return false;
+            }
+            to.add(rowOf.get(m));
+        }
+        return from.size() == 1 && to.size() == 1 && !from.contains(null) && !to.contains(null)
+                && from.iterator().next() < to.iterator().next();
+    }
+
     // per row the x range of the groups of a bus (only buses with a manifold there: 2 or more connectors)
     private static Map<Integer, List<Span>> spans(List<Bus> buses, Map<FactoryMachine, Integer> rowOf, GameSettings settings,
-                                                  boolean inputs, Logistics lx) {
+                                                  boolean inputs, Logistics lx, Set<Bus> exclude, Set<Bus> tall,
+                                                  Set<Bus> flat, Map<Bus, Integer> fixed) {
         Map<Integer, List<Span>> perRow = new java.util.TreeMap<>();
         for (Bus bus : buses) {
             List<FactoryMachine> groups = inputs ? bus.targets() : bus.sources();
@@ -217,7 +324,19 @@ public final class LogisticsBuilder {
                 int k = handles.indexOf(inputs && m.isAcceptingAnyItem() ? End.ANY : bus.resource().name());
                 order.merge(row, Math.max(0, k), Math::min);
             }
-            int height = !inputs && chained(bus, settings, lx) ? 2 : 1;
+            // chained lines: below the sources share splitters + mergers; above the consumers the splitters, the
+            // mergers that take the rest of the line before and one free row for the belts going sideways
+            // segmented manifold: only mergers below the sources (no share splitters), above the consumers splitters,
+            // the mergers taking the rest of the line before and one free row for the belts going sideways
+            boolean segmented = !exclude.contains(bus) && segmentable(bus, rowOf);
+            int height = !chained(bus, settings, lx) ? 1
+                    // other chained lines: one row more above the consumers gives the router room (Stator 40 Mk.2:
+                    // 184 -> 107 bends), not for one manifold per source (one row of fans)
+                    : inputs ? (segmented ? fixed.getOrDefault(bus, SEGMENT_ROWS) : SEGMENTS && !flat.contains(bus) ? 2 : 1)
+                    : (segmented || flat.contains(bus) ? 1 : 2);
+            if (inputs && segmented) {
+                tall.add(bus);
+            }
             range.forEach((row, r) -> perRow.computeIfAbsent(row, x -> new ArrayList<>())
                     .add(new Span(bus, order.get(row), r[0], r[1], height)));
         }
@@ -255,9 +374,10 @@ public final class LogisticsBuilder {
     }
 
     private static Lanes lanes(List<Bus> buses, Map<FactoryMachine, Integer> rowOf, GameSettings settings, boolean arrange,
-                               Logistics lx) {
-        Map<Integer, List<Span>> inSpans = spans(buses, rowOf, settings, true, lx);
-        Map<Integer, List<Span>> outSpans = spans(buses, rowOf, settings, false, lx);
+                               Logistics lx, Set<Bus> exclude, Set<Bus> flat, Map<Bus, Integer> fixed) {
+        Set<Bus> tall = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        Map<Integer, List<Span>> inSpans = spans(buses, rowOf, settings, true, lx, exclude, tall, flat, fixed);
+        Map<Integer, List<Span>> outSpans = spans(buses, rowOf, settings, false, lx, exclude, tall, flat, fixed);
         int rows = rowOf.values().stream().mapToInt(Integer::intValue).max().orElse(0);
         // rebuild (machines stay): only as many lanes as there are free sub rows between the rows
         Map<Integer, Integer> gapAbove = new HashMap<>();
@@ -301,7 +421,8 @@ public final class LogisticsBuilder {
             }
             rowOf.forEach((m, row) -> m.setPosition(m.getX(), m.getY() + shift.get(row) * (double) SUB_HEIGHT));
         }
-        return new Lanes(in, inCount, out, outCount);
+        return new Lanes(in, inCount, out, outCount, tall, new java.util.IdentityHashMap<>(),
+                java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>()));
     }
 
     // ---------- Buses ----------
@@ -427,7 +548,7 @@ public final class LogisticsBuilder {
 
     private static void build(Factory factory, Logistics lx, Bus bus, Map<FactoryMachine, Integer> rowOf, Set<String> used,
                               Set<String> machineCells, Map<Integer, List<Bus>> sinkSlot, List<Connection> connections,
-                              GameSettings settings, Lanes lanes) {
+                              GameSettings settings, Lanes lanes, boolean legacy) {
         String r = bus.resource().name();
         List<Spot> sources = new ArrayList<>();
         for (FactoryMachine m : bus.sources()) {
@@ -483,6 +604,7 @@ public final class LogisticsBuilder {
         targets.sort(Comparator.comparing((Spot t) -> isSink(factory, t.end())).thenComparing(order));
         // the sources of a row are merged towards the consumers: when they are on the left, the merger chain runs from
         // right to left (else the line would run away from them first and come back below the row)
+        if (legacy) {
         double toward = targets.stream().filter(t -> !isSink(factory, t.end())).mapToDouble(Spot::x).average().orElse(Double.NaN);
         if (!Double.isNaN(toward)) {
             List<Spot> ordered = new ArrayList<>();
@@ -502,6 +624,7 @@ public final class LogisticsBuilder {
             }
             sources.clear();
             sources.addAll(ordered);
+        }
         }
         // from outside: what the machines of the bus got from the input port so far
         Set<Integer> targetIds = new HashSet<>();
@@ -533,7 +656,7 @@ public final class LogisticsBuilder {
                 - LogisticsGrid.FREE_ROWS * SUB_HEIGHT;
         // chained lines: the overflow splitters of the sources right below them, the mergers one row lower
         Ctx ctx = new Ctx(factory, lx, res, originY, used, machineCells, bus, lanes,
-                !(supply <= budget && demand <= budget) ? SUB_HEIGHT : 0);
+                !(supply <= budget && demand <= budget) ? SUB_HEIGHT : 0, legacy);
         // a splitter fills its machine first when the rest goes on somewhere else (output port, AWESOME Sink, next
         // line): a normal splitter would send half of everything there
         PartType overflow = fluid ? PartType.JUNCTION : PartType.OVERFLOW_SPLITTER;
@@ -546,94 +669,252 @@ public final class LogisticsBuilder {
             line(ctx, null, 0, sources, all, false, endTakesAll ? overflow : fluid ? PartType.JUNCTION : PartType.SPLITTER, Double.NaN);
             return;
         }
-        // too much for one belt: several lines next to each other, like in the game. The consumers are cut into
-        // chunks, every chunk gets sources until it has enough; what a line has too much goes on into the next line
-        // (overflow splitters), the last line ends at its last consumer / the output port, the sources nobody needs
-        // get their own lines to the output port
-        float maxSource = (float) sources.stream().mapToDouble(Spot::rate).max().orElse(0);
-        float chunkCap = Math.max(budget - maxSource, budget / 2);
-        List<List<Spot>> chunks = new ArrayList<>();
-        float sum = 0;
-        for (Spot t : targets) {
-            if (chunks.isEmpty() || (sum + t.rate() > chunkCap && !chunks.getLast().isEmpty())) {
-                chunks.add(new ArrayList<>());
-                sum = 0;
-            }
-            chunks.getLast().add(t);
-            sum += t.rate();
-        }
         int next = 0;
-        End carry = null;
-        float carryRate = 0;
-        for (int i = 0; i < chunks.size(); i++) {
-            List<Spot> chunk = chunks.get(i);
-            boolean last = i == chunks.size() - 1;
-            float need = (float) chunk.stream().mapToDouble(Spot::rate).sum();
-            List<Spot> lineSources = new ArrayList<>();
-            float lineSupply = carryRate;
-            // a small reserve: what one line has too much flows on into the next one, a line that is short by a
-            // rounding rest would starve its first consumers while the next one backs up
-            // ... but never more than the line can carry (with a small max tier a consumer may need a whole belt)
-            float wanted = Math.min(need * 1.001f + 1e-3f, capacity);
-            boolean takeAll = last && !bus.toPort();
-            // only lines that go on into the next one share their sources (the last line to the output port takes
-            // what comes anyway)
-            boolean chained = !last;
-            while (next < sources.size() && (lineSupply < wanted || takeAll)) {
-                Spot src = sources.get(next);
-                if (chained && lineSupply + src.rate() > capacity + 1e-3f) {
-                    // the source does not fit as a whole: it is shared between this line and the next one (like in
-                    // the game: a smart splitter set to overflow / a junction fills this line first, the rest goes
-                    // on), otherwise a consumer that needs a whole belt could never be filled (60 screws on Mk.1)
-                    float part = Math.min(wanted, capacity) - lineSupply;
-                    if (part < 0.01f) {
+        if (ctx.legacy()) {
+            // too much for one belt: several lines next to each other, like in the game. The consumers are cut into
+            // chunks, every chunk gets sources until it has enough; what a line has too much goes on into the next line
+            // (overflow splitters), the last line ends at its last consumer / the output port, the sources nobody needs
+            // get their own lines to the output port
+            float maxSource = (float) sources.stream().mapToDouble(Spot::rate).max().orElse(0);
+            float chunkCap = Math.max(budget - maxSource, budget / 2);
+            List<List<Spot>> chunks = new ArrayList<>();
+            float sum = 0;
+            for (Spot t : targets) {
+                if (chunks.isEmpty() || (sum + t.rate() > chunkCap && !chunks.getLast().isEmpty())) {
+                    chunks.add(new ArrayList<>());
+                    sum = 0;
+                }
+                chunks.getLast().add(t);
+                sum += t.rate();
+            }
+            next = 0;
+            End carry = null;
+            float carryRate = 0;
+            for (int i = 0; i < chunks.size(); i++) {
+                List<Spot> chunk = chunks.get(i);
+                boolean last = i == chunks.size() - 1;
+                float need = (float) chunk.stream().mapToDouble(Spot::rate).sum();
+                List<Spot> lineSources = new ArrayList<>();
+                float lineSupply = carryRate;
+                // a small reserve: what one line has too much flows on into the next one, a line that is short by a
+                // rounding rest would starve its first consumers while the next one backs up
+                // ... but never more than the line can carry (with a small max tier a consumer may need a whole belt)
+                float wanted = Math.min(need * 1.001f + 1e-3f, capacity);
+                boolean takeAll = last && !bus.toPort();
+                // only lines that go on into the next one share their sources (the last line to the output port takes
+                // what comes anyway)
+                boolean chained = !last;
+                while (next < sources.size() && (lineSupply < wanted || takeAll)) {
+                    Spot src = sources.get(next);
+                    if (chained && lineSupply + src.rate() > capacity + 1e-3f) {
+                        // the source does not fit as a whole: it is shared between this line and the next one (like in
+                        // the game: a smart splitter set to overflow / a junction fills this line first, the rest goes
+                        // on), otherwise a consumer that needs a whole belt could never be filled (60 screws on Mk.1)
+                        float part = Math.min(wanted, capacity) - lineSupply;
+                        if (part < 0.01f) {
+                            break;
+                        }
+                        Part share = place(factory, lx, fluid ? PartType.JUNCTION : PartType.OVERFLOW_SPLITTER, src.x(),
+                                ctx.belowY(src), used, machineCells);
+                        belt(lx, src.end(), End.part(share.getId(), "L"), res, src.rate(), portLimit(src));
+                        lineSources.add(new Spot(End.part(share.getId(), fluid ? "B" : "T"), src.row(), src.x(), src.y(), part));
+                        lineSupply += part;
+                        sources.set(next, new Spot(End.part(share.getId(), "R"), src.row(), src.x(), src.y(), src.rate() - part));
                         break;
                     }
-                    Part share = place(factory, lx, fluid ? PartType.JUNCTION : PartType.OVERFLOW_SPLITTER, src.x(),
-                            ctx.belowY(src), used, machineCells);
-                    belt(lx, src.end(), End.part(share.getId(), "L"), res, src.rate(), portLimit(src));
-                    lineSources.add(new Spot(End.part(share.getId(), fluid ? "B" : "T"), src.row(), src.x(), src.y(), part));
-                    lineSupply += part;
-                    sources.set(next, new Spot(End.part(share.getId(), "R"), src.row(), src.x(), src.y(), src.rate() - part));
-                    break;
+                    lineSources.add(src);
+                    lineSupply += src.rate();
+                    next++;
                 }
-                lineSources.add(src);
-                lineSupply += src.rate();
-                next++;
-            }
-            if (chained && lineSupply >= capacity * 0.999f && lineSources.size() > 1) {
-                // a full line: a merger takes evenly from its inputs, so a bigger source would back up (36 + 24 on
-                // a 60 belt becomes 30 + 30). Every source goes through an overflow first: what the line can not
-                // take flows on into the next line instead of stopping the machine
-                List<Spot> wrapped = new ArrayList<>();
-                List<Spot> rest = new ArrayList<>();
-                for (Spot src : lineSources) {
-                    if (src.end().kind() == End.Kind.PART) {
-                        wrapped.add(src);  // already shared
-                        continue;
+                if (chained && lineSupply >= capacity * 0.999f && lineSources.size() > 1) {
+                    // a full line: a merger takes evenly from its inputs, so a bigger source would back up (36 + 24 on
+                    // a 60 belt becomes 30 + 30). Every source goes through an overflow first: what the line can not
+                    // take flows on into the next line instead of stopping the machine
+                    List<Spot> wrapped = new ArrayList<>();
+                    List<Spot> rest = new ArrayList<>();
+                    for (Spot src : lineSources) {
+                        if (src.end().kind() == End.Kind.PART) {
+                            wrapped.add(src);  // already shared
+                            continue;
+                        }
+                        Part share = place(factory, lx, fluid ? PartType.JUNCTION : PartType.OVERFLOW_SPLITTER, src.x(),
+                                ctx.belowY(src), used, machineCells);
+                        belt(lx, src.end(), End.part(share.getId(), "L"), res, src.rate(), portLimit(src));
+                        wrapped.add(new Spot(End.part(share.getId(), fluid ? "B" : "T"), src.row(), src.x(), src.y(), src.rate()));
+                        rest.add(new Spot(End.part(share.getId(), "R"), src.row(), src.x(), src.y(), 0));
                     }
-                    Part share = place(factory, lx, fluid ? PartType.JUNCTION : PartType.OVERFLOW_SPLITTER, src.x(),
-                            ctx.belowY(src), used, machineCells);
-                    belt(lx, src.end(), End.part(share.getId(), "L"), res, src.rate(), portLimit(src));
-                    wrapped.add(new Spot(End.part(share.getId(), fluid ? "B" : "T"), src.row(), src.x(), src.y(), src.rate()));
-                    rest.add(new Spot(End.part(share.getId(), "R"), src.row(), src.x(), src.y(), 0));
+                    lineSources = wrapped;
+                    sources.addAll(next, rest);
                 }
-                lineSources = wrapped;
-                sources.addAll(next, rest);
+                List<Spot> lineTargets = new ArrayList<>(chunk);
+                if (last) {
+                    if (bus.toPort()) {
+                        lineTargets.add(portSpot(r, originX, Math.max(0, lineSupply - need)));
+                    }
+                    line(ctx, carry, carryRate, lineSources, lineTargets, false,
+                            endTakesAll ? overflow : fluid ? PartType.JUNCTION : PartType.SPLITTER, Double.NaN);
+                } else {
+                    // the lines are chained: what one has too much (or a line without sources of its own) goes on
+                    // the line ends on the side of the next one (else the rest runs back over its own splitters)
+                    double nextX = chunks.get(i + 1).stream().mapToDouble(Spot::x).average().orElse(Double.NaN);
+                    carry = line(ctx, carry, carryRate, lineSources, lineTargets, true, overflow, nextX);
+                    carryRate = carry == null ? 0 : Math.max(0, lineSupply - need);
+                }
             }
-            List<Spot> lineTargets = new ArrayList<>(chunk);
-            if (last) {
-                if (bus.toPort()) {
-                    lineTargets.add(portSpot(r, originX, Math.max(0, lineSupply - need)));
+        } else {
+            // too much for one belt: several lines next to each other, like in the game. The consumers of every row are
+            // cut into as few lines as the tier allows, each about the same amount; every line gets the sources it needs,
+            // the last line ends at the output port, the sources nobody needs get their own lines to the output port
+            List<List<Spot>> chunks = new ArrayList<>();
+            int i0 = 0;
+            while (i0 < targets.size()) {
+                int j0 = i0;
+                boolean machine = isMachine(factory, targets.get(i0));
+                while (j0 < targets.size() && (machine
+                        ? isMachine(factory, targets.get(j0)) && targets.get(j0).row() == targets.get(i0).row()
+                        : !isMachine(factory, targets.get(j0)))) {
+                    j0++;
                 }
-                line(ctx, carry, carryRate, lineSources, lineTargets, false,
-                        endTakesAll ? overflow : fluid ? PartType.JUNCTION : PartType.SPLITTER, Double.NaN);
-            } else {
-                // the lines are chained: what one has too much (or a line without sources of its own) goes on
-                // the line ends on the side of the next one (else the rest runs back over its own splitters)
-                double nextX = chunks.get(i + 1).stream().mapToDouble(Spot::x).average().orElse(Double.NaN);
-                carry = line(ctx, carry, carryRate, lineSources, lineTargets, true, overflow, nextX);
-                carryRate = carry == null ? 0 : Math.max(0, lineSupply - need);
+                List<Spot> row = targets.subList(i0, j0);
+                float rowNeed = (float) row.stream().mapToDouble(Spot::rate).sum();
+                int k = Math.max(1, (int) Math.ceil(rowNeed / budget - 1e-4));
+                float each = rowNeed / k;
+                float sum = 0;
+                float chunkSum = 0;
+                int start = chunks.size();
+                chunks.add(new ArrayList<>());
+                for (Spot t : row) {
+                    boolean full = chunkSum + t.rate() > budget || (sum + t.rate() / 2 > each * (chunks.size() - start)
+                            && chunks.size() - start < k);
+                    if (!chunks.getLast().isEmpty() && full && machine) {
+                        chunks.add(new ArrayList<>());
+                        chunkSum = 0;
+                    }
+                    chunks.getLast().add(t);
+                    sum += t.rate();
+                    chunkSum += t.rate();
+                }
+                i0 = j0;
+            }
+            // the sources are taken from the left: the lines from left to right too (else they cross)
+            if (chunks.isEmpty()) {
+                chunks.add(new ArrayList<>());
+            }
+            List<Spot> tail = chunks.getLast().stream().filter(t -> isSink(factory, t.end())).toList();
+            chunks.getLast().removeAll(tail);
+            chunks.removeIf(List::isEmpty);
+            chunks.sort(Comparator.comparingDouble(ch -> ch.stream().mapToDouble(Spot::x).average().orElse(0)));
+            if (chunks.isEmpty()) {
+                chunks.add(new ArrayList<>());
+            }
+            chunks.getLast().addAll(tail);
+            // the lines need a source split between two of them: when every source feeds whole consumers right below
+            // it, one little manifold per source instead (no line at all, no shared sources)
+            if (!bus.toPort() && !wholeSources(chunks, sources) && sources.stream().allMatch(x -> x.rate() <= capacity + 1e-3f)
+                    && inject(ctx, sources, targets, 4.5)) {
+                lanes.injected().add(bus);
+                return;
+            }
+            if (segments(ctx, chunks, sources, capacity, budget)) {
+                return;
+            }
+            // the lines from left to right, each takes the next sources from the left, so the lines never cross (user
+            // 2026-12-02, 40 reinforced plates on Mk.3: the right screw makers fed the left assemblers and the other way
+            // round). What a line has too much goes on into the next one (overflow splitters at its end; without it a
+            // rounding rest backs up the merger chain and slows its sources); it is merged into the next line right
+            // before its first consumer, not up at its sources. A source that does not fit as a whole is shared.
+            next = 0;
+            End carry = null;
+            float carryRate = 0;
+            double carryX = 0;
+            for (int i = 0; i < chunks.size(); i++) {
+                List<Spot> chunk = chunks.get(i);
+                boolean last = i == chunks.size() - 1;
+                float need = (float) chunk.stream().mapToDouble(Spot::rate).sum();
+                List<Spot> lineSources = new ArrayList<>();
+                float lineSupply = carryRate;
+                // a small reserve: what one line has too much flows on into the next one, a line that is short by a
+                // rounding rest would starve its first consumers while the next one backs up
+                // ... but never more than the line can carry (with a small max tier a consumer may need a whole belt)
+                float wanted = Math.min(need * 1.001f + 1e-3f, capacity);
+                float tol = Math.max(0.01f, need * 1e-4f);
+                boolean takeAll = last && !bus.toPort();
+                boolean chained = !last;
+                // whole sources only up to the budget (a line full to the brim would need an overflow at every
+                // source), a consumer that needs a whole belt may take it all
+                float lineCap = Math.max(budget, wanted);
+                boolean shared = false;
+                // the rests of a full line before (planned 0) always go on into this one, else they back up
+                while (next < sources.size() && (lineSupply < Math.min(need, capacity) - tol || takeAll
+                        || (sources.get(next).rate() == 0 && sources.get(next).end().kind() == End.Kind.PART))) {
+                    Spot src = sources.get(next);
+                    if (chained && lineSupply + src.rate() > lineCap + 1e-3f) {
+                        // the source does not fit as a whole: it is shared between this line and the next one (like in
+                        // the game: a smart splitter set to overflow / a junction fills this line first, the rest goes
+                        // on), otherwise a consumer that needs a whole belt could never be filled (60 screws on Mk.1)
+                        float part = Math.max(Math.min(wanted, capacity), need) - lineSupply;
+                        part = Math.min(part, lineCap - lineSupply);
+                        if (part < 0.01f) {
+                            break;
+                        }
+                        Part share = place(factory, lx, fluid ? PartType.JUNCTION : PartType.OVERFLOW_SPLITTER, src.x(),
+                                ctx.belowY(src), used, machineCells);
+                        belt(lx, src.end(), End.part(share.getId(), "L"), res, src.rate(), portLimit(src));
+                        lineSources.add(new Spot(End.part(share.getId(), fluid ? "B" : "T"), src.row(), src.x(), src.y(), part));
+                        lineSupply += part;
+                        shared = true;
+                        sources.set(next, new Spot(End.part(share.getId(), "R"), src.row(), src.x(), src.y(), src.rate() - part));
+                        break;
+                    }
+                    lineSources.add(src);
+                    lineSupply += src.rate();
+                    next++;
+                }
+                if (chained && lineSupply >= capacity * 0.999f && lineSources.size() + (carry == null ? 0 : 1) > 1) {
+                    // a full line: a merger takes evenly from its inputs, so a bigger source would back up (36 + 24 on
+                    // a 60 belt becomes 30 + 30). Every source goes through an overflow first: what the line can not
+                    // take flows on into the next line instead of stopping the machine
+                    List<Spot> wrapped = new ArrayList<>();
+                    List<Spot> rest = new ArrayList<>();
+                    for (Spot src : lineSources) {
+                        if (src.end().kind() == End.Kind.PART) {
+                            wrapped.add(src);  // already shared
+                            continue;
+                        }
+                        Part share = place(factory, lx, fluid ? PartType.JUNCTION : PartType.OVERFLOW_SPLITTER, src.x(),
+                                ctx.belowY(src), used, machineCells);
+                        belt(lx, src.end(), End.part(share.getId(), "L"), res, src.rate(), portLimit(src));
+                        wrapped.add(new Spot(End.part(share.getId(), fluid ? "B" : "T"), src.row(), src.x(), src.y(), src.rate()));
+                        rest.add(new Spot(End.part(share.getId(), "R"), src.row(), src.x(), src.y(), 0));
+                    }
+                    lineSources = wrapped;
+                    sources.addAll(next, rest);
+                }
+                if (carry != null) {
+                    // the rest of the line before: merged right before the first consumer (a source "in the row of the
+                    // consumers", see line)
+                    int row = chunk.stream().filter(t -> isMachine(factory, t)).mapToInt(Spot::row).min().orElse(Integer.MAX_VALUE);
+                    lineSources.add(new Spot(carry, row, carryX, 0, carryRate));
+                }
+                List<Spot> lineTargets = new ArrayList<>(chunk);
+                if (last) {
+                    if (bus.toPort()) {
+                        lineTargets.add(portSpot(r, originX, Math.max(0, lineSupply - need)));
+                    }
+                    line(ctx, null, 0, lineSources, lineTargets, false,
+                            endTakesAll ? overflow : fluid ? PartType.JUNCTION : PartType.SPLITTER, Double.NaN);
+                } else if (!shared && lineSupply <= need + tol) {
+                    // exactly what the line needs: it ends at its last consumer (nothing goes on)
+                    line(ctx, null, 0, lineSources, lineTargets, false, fluid ? PartType.JUNCTION : PartType.SPLITTER, Double.NaN);
+                    carry = null;
+                    carryRate = 0;
+                } else {
+                    // the line ends on the side of the next one (else the rest runs back over its own splitters)
+                    double nextX = chunks.get(i + 1).stream().mapToDouble(Spot::x).average().orElse(Double.NaN);
+                    carry = line(ctx, null, 0, lineSources, lineTargets, true, overflow, nextX);
+                    carryRate = carry == null ? 0 : Math.max(0, lineSupply - need);
+                    carryX = carry != null && carry.kind() == End.Kind.PART ? lx.findPart(carry.id()).getX() : 0;
+                }
             }
         }
         // with output port: the sources nobody needs, in lines of at most the budget, straight to the port
@@ -651,6 +932,260 @@ public final class LogisticsBuilder {
 
     private static final double MACHINE_HEIGHT = LogisticsGrid.MACHINE_ROWS * SUB_HEIGHT;
 
+    // ---------- Segmented manifold ----------
+
+    // one line of a segmented manifold: its consumers in the order the line reaches them, its own sources, what it gets
+    // from the line before (carryIn) and passes on to the next one (carryOut)
+    private record Segment(List<Spot> consumers, List<Spot> sources, float supply, float carryIn, float carryOut, boolean last) {
+    }
+
+    private record SegmentPlan(List<Segment> segments, boolean right, double cost) {
+    }
+
+    // Lines side by side for one row of consumers (user 2026-12-03, Automated Wiring 20 / min on Mk.3: 960 wire in 5
+    // lines was a knot of mergers / splitters). The consumers of every line sit next to each other, so all splitters
+    // go into one sub row: the line comes in from above at its first consumer (a splitter turned to take it from
+    // above), the rest runs along the row; what a line has too much goes on into the next line through a merger in
+    // the sub row above (the line from above in on top, the rest from the side, out downwards). The sources of a line
+    // are merged from both sides towards the source closest to where the line goes down. Direction (rest flows to the
+    // right / left) = the one with less belt sideways. false = not such a case (one row of machines fed by machines
+    // of one row above, no port, no shared sources), nothing was placed.
+    private static boolean segments(Ctx c, List<List<Spot>> chunks, List<Spot> sources, float capacity, float budget) {
+        Factory f = c.factory();
+        // belts only (pipes branch with junctions, they keep the chained lines)
+        if (!SEGMENTS || c.legacy() || c.resource().isFluid() || c.bus().toPort() || c.bus().fromPort() || chunks.size() < 2
+                || sources.isEmpty()) {
+            return false;
+        }
+        int row = chunks.getFirst().getFirst().row();
+        for (List<Spot> chunk : chunks) {
+            for (Spot t : chunk) {
+                if (!isMachine(f, t) || t.row() != row) {
+                    return false;
+                }
+            }
+        }
+        int srcRow = sources.getFirst().row();
+        for (Spot s : sources) {
+            if (s.end().kind() != End.Kind.MACHINE || s.row() != srcRow || srcRow >= row) {
+                return false;
+            }
+        }
+        // the splitter row, the merger row above it (lanes of this bus) and one free row
+        int base = c.lanes().lane(c.bus(), row);
+        if (!c.lanes().tall().contains(c.bus())) {
+            return false;
+        }
+        SegmentPlan best = null;
+        for (boolean right : new boolean[]{true, false}) {
+            SegmentPlan p = segmentPlan(chunks, sources, right, capacity, budget);
+            if (p != null && (best == null || p.cost() < best.cost() - 1)) {
+                best = p;
+            }
+        }
+        if (best == null) {
+            return false;
+        }
+        // rows above the consumers: the splitters + a second row for the mergers taking the rest of the line before /
+        // for a line that has to go sideways to its first consumer (Cable 300 on Mk.3: with one row it had to squeeze
+        // between the merger line above and the splitter row)
+        int rows = best.segments().stream().anyMatch(seg -> seg.carryIn() > 0) || best.cost() > 1 ? 2 : 1;
+        if (c.lanes().inCount().getOrDefault(row, 1) < base + rows) {
+            return false;
+        }
+        Resource res = c.resource();
+        End carry = null;
+        for (Segment seg : best.segments()) {
+            Spot entry = seg.consumers().getFirst();
+            double splitY = c.splitterY(entry);
+            End feed = gather(c, seg.sources(), entry.x());
+            float feedRate = seg.supply();
+            if (carry != null) {
+                // rot 1: in on top (L) / left (B) / right (T), out downwards
+                Part m = place(f, c.lx(), PartType.MERGER, entry.x(), splitY - SUB_HEIGHT, c.used(), c.machineCells());
+                m.setRotation(1);
+                belt(c.lx(), feed, End.part(m.getId(), "L"), res, seg.supply(), null);
+                belt(c.lx(), carry, End.part(m.getId(), best.right() ? "B" : "T"), res, seg.carryIn(), null);
+                feed = End.part(m.getId(), "R");
+                feedRate += seg.carryIn();
+            }
+            boolean open = !seg.last() && seg.carryOut() > 0;
+            List<Spot> cons = seg.consumers();
+            if (cons.size() == 1 && !open) {
+                belt(c.lx(), feed, entry.end(), res, Math.max(feedRate, entry.rate()), null);
+                carry = null;
+                continue;
+            }
+            // the first consumer: a splitter taking the line from above (rot 1: down = R, right = T, left = B)
+            Part hub = place(f, c.lx(), PartType.SPLITTER, entry.x(), splitY, c.used(), c.machineCells());
+            hub.setRotation(1);
+            belt(c.lx(), feed, End.part(hub.getId(), "L"), res, feedRate, null);
+            belt(c.lx(), End.part(hub.getId(), "R"), entry.end(), res, entry.rate(), null);
+            End line = End.part(hub.getId(), best.right() ? "T" : "B");
+            float left = feedRate - entry.rate();
+            // a line that goes on fills its consumers first (overflow), the last one shares (it ends at its consumer)
+            PartType type = open ? PartType.OVERFLOW_SPLITTER : PartType.SPLITTER;
+            int rotation = best.right() ? 0 : 2;
+            for (int k = 1; k < cons.size(); k++) {
+                Spot t = cons.get(k);
+                if (!open && k == cons.size() - 1) {
+                    belt(c.lx(), line, t.end(), res, Math.max(left, t.rate()), null);
+                    line = null;
+                    break;
+                }
+                // the last splitter of a line that goes on sits one row higher, next to the merger of the next line:
+                // the rest runs straight into it (from the splitter row it would have to squeeze up between two
+                // parts right next to each other)
+                boolean up = open && k == cons.size() - 1;
+                Part p = place(f, c.lx(), type, t.x(), up ? splitY - SUB_HEIGHT : splitY, c.used(), c.machineCells());
+                p.setRotation(rotation);
+                belt(c.lx(), line, End.part(p.getId(), "L"), res, left, null);
+                // rot 0: the machine below is B, rot 2 (turned around): T
+                belt(c.lx(), End.part(p.getId(), rotation == 0 ? "B" : "T"), t.end(), res, t.rate(), null);
+                left = Math.max(0, left - t.rate());
+                line = End.part(p.getId(), "R");
+            }
+            carry = open ? line : null;
+        }
+        c.lanes().segmented().put(c.bus(), rows);
+        return true;
+    }
+
+    // which sources feed which line, in the order the rest flows (right = from left to right); null = does not fit
+    // (a source would have to be shared, a line full to the brim, a first consumer that needs more than half its line)
+    private static SegmentPlan segmentPlan(List<List<Spot>> chunks, List<Spot> sources, boolean right, float capacity, float budget) {
+        List<List<Spot>> order = new ArrayList<>();
+        for (List<Spot> chunk : chunks) {
+            List<Spot> cons = new ArrayList<>(chunk);
+            cons.sort(Comparator.comparingDouble(Spot::x));
+            if (!right) {
+                java.util.Collections.reverse(cons);
+            }
+            order.add(cons);
+        }
+        order.sort(Comparator.comparingDouble(ch -> ch.stream().mapToDouble(Spot::x).average().orElse(0)));
+        if (!right) {
+            java.util.Collections.reverse(order);
+        }
+        List<Spot> srcs = new ArrayList<>(sources);
+        srcs.sort(Comparator.comparingDouble(Spot::x));
+        if (!right) {
+            java.util.Collections.reverse(srcs);
+        }
+        List<Segment> segments = new ArrayList<>();
+        int next = 0;
+        float carry = 0;
+        double cost = 0;
+        for (int i = 0; i < order.size(); i++) {
+            List<Spot> cons = order.get(i);
+            boolean last = i == order.size() - 1;
+            float need = (float) cons.stream().mapToDouble(Spot::rate).sum();
+            float tol = Math.max(0.01f, need * 1e-4f);
+            float lineCap = Math.max(budget, Math.min(need * 1.001f + 1e-3f, capacity));
+            List<Spot> own = new ArrayList<>();
+            float supply = 0;
+            while (next < srcs.size() && (carry + supply < need - tol || last)) {
+                Spot s = srcs.get(next);
+                if (!last && carry + supply + s.rate() > lineCap + 1e-3f) {
+                    return null;  // the source would have to be shared
+                }
+                own.add(s);
+                supply += s.rate();
+                next++;
+            }
+            float total = carry + supply;
+            if (own.isEmpty() || total < need - tol || total > capacity + 1e-3f
+                    || (!last && total >= capacity * 0.999f)) {
+                return null;
+            }
+            Spot entry = cons.getFirst();
+            if ((cons.size() > 1 || !last) && total < 2 * entry.rate() + tol) {
+                return null;  // the splitter at the entry shares evenly: its machine would get too little
+            }
+            float out = last ? 0 : total - need;
+            if (out < tol) {
+                out = 0;
+            }
+            double lo = own.stream().mapToDouble(Spot::x).min().orElse(0);
+            double hi = own.stream().mapToDouble(Spot::x).max().orElse(0);
+            cost += Math.max(0, Math.max(lo - entry.x(), entry.x() - hi));
+            segments.add(new Segment(cons, own, supply, carry, out, last));
+            carry = out;
+        }
+        if (next < srcs.size()) {
+            return null;
+        }
+        return new SegmentPlan(segments, right, cost);
+    }
+
+    // the sources of one line merged into one belt: from both sides towards the source closest to x (where the line
+    // goes down); returns the end of the line
+    private static End gather(Ctx c, List<Spot> given, double x) {
+        List<Spot> s = given.stream().sorted(Comparator.comparingDouble(Spot::x)).toList();
+        if (s.size() == 1) {
+            return s.getFirst().end();
+        }
+        int center = 0;
+        for (int k = 1; k < s.size(); k++) {
+            if (Math.abs(s.get(k).x() - x) < Math.abs(s.get(center).x() - x)) {
+                center = k;
+            }
+        }
+        Resource res = c.resource();
+        double y = c.belowY(s.get(center));
+        // rot 1: the source above in on top (L), the chain from the left (B) / right (T), out downwards
+        Part hub = place(c.factory(), c.lx(), PartType.MERGER, s.get(center).x(), y, c.used(), c.machineCells());
+        hub.setRotation(1);
+        belt(c.lx(), s.get(center).end(), End.part(hub.getId(), "L"), res, s.get(center).rate(), null);
+        // from the left: mergers flowing right (rot 0, source above = T)
+        chain(c, s.subList(0, center), y, 0, End.part(hub.getId(), "B"));
+        // from the right: mergers flowing left (rot 2, source above = B)
+        List<Spot> rightSide = new ArrayList<>(s.subList(center + 1, s.size()));
+        java.util.Collections.reverse(rightSide);
+        chain(c, rightSide, y, 2, End.part(hub.getId(), "T"));
+        return End.part(hub.getId(), "R");
+    }
+
+    // a merger chain along the sources (in the order given), its end into `into`
+    private static void chain(Ctx c, List<Spot> s, double y, int rotation, End into) {
+        if (s.isEmpty()) {
+            return;
+        }
+        Resource res = c.resource();
+        End line = s.getFirst().end();
+        float sent = s.getFirst().rate();
+        for (int k = 1; k < s.size(); k++) {
+            Spot src = s.get(k);
+            Part m = place(c.factory(), c.lx(), PartType.MERGER, src.x(), y, c.used(), c.machineCells());
+            m.setRotation(rotation);
+            belt(c.lx(), line, End.part(m.getId(), "L"), res, sent, null);
+            belt(c.lx(), src.end(), End.part(m.getId(), rotation == 0 ? "T" : "B"), res, src.rate(), null);
+            sent += src.rate();
+            line = End.part(m.getId(), "R");
+        }
+        belt(c.lx(), line, into, res, sent, null);
+    }
+
+    // the sources (in order) fill the lines exactly with whole machines
+    private static boolean wholeSources(List<List<Spot>> chunks, List<Spot> sources) {
+        int next = 0;
+        for (List<Spot> chunk : chunks) {
+            float need = (float) chunk.stream().mapToDouble(Spot::rate).sum();
+            float sum = 0;
+            while (next < sources.size() && sum < need - Math.max(0.01f, need * 1e-4f)) {
+                sum += sources.get(next++).rate();
+            }
+            if (Math.abs(sum - need) > Math.max(0.01f, need * 1e-3f)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean isMachine(Factory factory, Spot t) {
+        return t.end().kind() == End.Kind.MACHINE && !isSink(factory, t.end());
+    }
+
     private static boolean isSink(Factory factory, End end) {
         return end.kind() == End.Kind.MACHINE && factory.getMachine(end.id()).isAcceptingAnyItem();
     }
@@ -660,7 +1195,7 @@ public final class LogisticsBuilder {
     }
 
     private record Ctx(Factory factory, Logistics lx, Resource resource, double originY, Set<String> used,
-                       Set<String> machineCells, Bus bus, Lanes lanes, double mergeShift) {
+                       Set<String> machineCells, Bus bus, Lanes lanes, double mergeShift, boolean legacy) {
         // the sub row of the splitters of this manifold above consumer t (its own lane)
         double splitterY(Spot t) {
             return t.y() - (1 + lanes.lane(bus, t.row())) * SUB_HEIGHT;
@@ -690,8 +1225,11 @@ public final class LogisticsBuilder {
     private static End line(Ctx c, End start, float startRate, List<Spot> sources, List<Spot> given, boolean open,
                             PartType splitter, double exitX) {
         Resource res = c.resource();
-        if (start == null && !open && splitter == PartType.SPLITTER && inject(c, sources, given)) {
+        if (start == null && !open && splitter == PartType.SPLITTER && inject(c, sources, given, 2.5)) {
             return null;
+        }
+        if (!c.legacy()) {
+            sources = towards(c, sources, given);
         }
         PartType merger = res.isFluid() ? PartType.JUNCTION : PartType.MERGER;
         End line = start;
@@ -785,6 +1323,33 @@ public final class LogisticsBuilder {
         return null;
     }
 
+    // the sources of a row are merged towards the consumers: when they are on the left, the merger chain runs from
+    // right to left (else the line would run away from them first and come back below the row)
+    private static List<Spot> towards(Ctx c, List<Spot> sources, List<Spot> targets) {
+        double toward = targets.stream().filter(t -> t.end().kind() == End.Kind.MACHINE && !isSink(c.factory(), t.end()))
+                .mapToDouble(Spot::x).average().orElse(Double.NaN);
+        if (Double.isNaN(toward)) {
+            return sources;
+        }
+        List<Spot> ordered = new ArrayList<>();
+        int i = 0;
+        while (i < sources.size()) {
+            int j = i;
+            while (j < sources.size() && sources.get(j).row() == sources.get(i).row()) {
+                j++;
+            }
+            List<Spot> row = new ArrayList<>(sources.subList(i, j));
+            row.sort(Comparator.comparingDouble(Spot::x));
+            double middle = row.stream().mapToDouble(Spot::x).average().orElse(0);
+            if (toward < middle - SUB_WIDTH && row.size() > 1) {
+                java.util.Collections.reverse(row);
+            }
+            ordered.addAll(row);
+            i = j;
+        }
+        return ordered;
+    }
+
     // Sources above one row of consumers (miners above smelters, user 2026-12-01): when every source feeds whole
     // consumers (1 miner at 120 / min -> 4 smelters), each source gets its own little manifold right below it instead
     // of merging everything into one line and splitting it again: no mergers, no belt along the whole row, the line
@@ -792,7 +1357,8 @@ public final class LogisticsBuilder {
     // merger there, and a merger takes evenly from the rest and the next source (whole chains backed up in big
     // factories). The last group may get more than it needs (its source runs a bit slower).
     // false = not such a case, nothing was placed.
-    private static boolean inject(Ctx c, List<Spot> sources, List<Spot> given) {
+    // reach: how far (sub columns) a source may sit beside the middle of its consumers
+    private static boolean inject(Ctx c, List<Spot> sources, List<Spot> given, double reach) {
         if (sources.size() < 2 || given.size() < 2) {
             return false;
         }
@@ -809,6 +1375,11 @@ public final class LogisticsBuilder {
         }
         List<Spot> targets = given.stream().sorted(Comparator.comparingDouble(Spot::x)).toList();
         List<Spot> srcs = sources.stream().sorted(Comparator.comparingDouble(Spot::x)).toList();
+        // only sources right above the consumers (else each one would get its own long belt through the factory)
+        int srcRow = srcs.getFirst().row();
+        if (!c.legacy() && (srcs.stream().anyMatch(x -> x.row() != srcRow) || row - srcRow != 1)) {
+            return false;
+        }
         // groups of consecutive consumers, one per source, each fed exactly
         List<List<Spot>> groups = new ArrayList<>();
         float load = 0;
@@ -830,6 +1401,13 @@ public final class LogisticsBuilder {
         }
         if (j < srcs.size() || load > 0.01f + srcs.get(j - 1).rate() * 0.25f) {
             return false;  // a source nobody needs / the last one would mostly back up
+        }
+        for (int g = 0; g < groups.size(); g++) {
+            List<Spot> group = groups.get(g);
+            double middle = (group.getFirst().x() + group.getLast().x()) / 2;
+            if (!c.legacy() && Math.abs(srcs.get(g).x() - middle) > reach * SUB_WIDTH) {
+                return false;  // the source is not about above its consumers (it would get a long belt of its own)
+            }
         }
         Resource res = c.resource();
         for (int g = 0; g < groups.size(); g++) {

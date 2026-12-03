@@ -521,6 +521,12 @@ final class LogisticsTidy {
         // every way to put the belts of the part on its sides (only among interchangeable sides)
         List<List<Belt>> assignments(Part p, List<Integer> mine) {
             List<List<String>> groups = groups(p.getType());
+            if (p.getType() == PartType.JUNCTION && mine.stream().map(i -> lx.getBelts().get(i)).noneMatch(b ->
+                    b.from().kind() == End.Kind.PART && b.from().id() == p.getId() && b.to().kind() == End.Kind.MACHINE)) {
+                // without a machine on it the junction fills B first (LogisticsSimulation): R and B are not the same
+                // then (an overflow junction would send the line into its rest and the rest into the line)
+                groups = List.of(List.of("L", "T"), List.of("R"), List.of("B"));
+            }
             List<List<Belt>> result = new ArrayList<>();
             result.add(new ArrayList<>());
             List<Belt> current = new ArrayList<>();
