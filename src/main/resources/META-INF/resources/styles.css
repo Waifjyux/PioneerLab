@@ -1514,35 +1514,42 @@ vaadin-notification-card::part(content) {
 .pl-note-warning { --pl-note-color: var(--pl-warn); }
 .pl-note-error   { --pl-note-color: var(--pl-red); }
 
-/* back to a kept logistics layout: what was done + the other two ways, a bar running down for 30 s */
+/* back to a kept logistics layout: one small line (what was done + the other two ways), a bar running down 30 s */
 .pl-note.pl-lx-prompt {
     position: relative;
-    flex-direction: column;
-    align-items: stretch;
-    gap: 8px;
-    padding-bottom: 12px;
-    max-width: 560px;
+    gap: 6px;
+    padding: 4px 8px 6px 9px;
+    width: auto;
     overflow: hidden;
+    font-size: var(--lumo-font-size-xs);
 }
 
 .pl-lx-prompt-head {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 6px;
+    margin-right: 4px;
+    white-space: nowrap;
 }
 
-.pl-lx-prompt-buttons {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    padding-left: 28px;
+.pl-lx-prompt vaadin-icon {
+    width: 14px;
+    height: 14px;
+}
+
+.pl-lx-prompt vaadin-button {
+    margin: 0;
+    min-width: 0;
+    height: 24px;
+    padding: 0 8px;
+    font-size: var(--lumo-font-size-xs);
 }
 
 .pl-lx-prompt-timer {
     position: absolute;
     left: 0;
     bottom: 0;
-    height: 3px;
+    height: 2px;
     width: 100%;
     background: var(--pl-note-color);
     opacity: 0.7;

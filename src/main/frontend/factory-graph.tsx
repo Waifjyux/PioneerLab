@@ -1570,7 +1570,14 @@ function Graph({ model, events }: { model: Model; events: Events }) {
                     onNodeDragStop={onNodeDragStop}
                     onNodeClick={(e, n) => events.onSelect({ id: n.id, add: e.ctrlKey || e.metaKey })}
                     onEdgeClick={(_, e) => events.onSelect({ id: e.id, add: false })}
-                    onPaneClick={() => events.onSelect({ id: '', add: false })}
+                    onPaneClick={(e) => {
+                        // the inside of a factory box lets the grid through (panning): a click on its empty space
+                        // still selects the factory (user 2026-12-03, not only its header)
+                        const p = flow.screenToFlowPosition({ x: e.clientX, y: e.clientY });
+                        const box = nodes.find((n) => n.type === 'factory' && p.x >= n.position.x && p.y >= n.position.y
+                            && p.x <= n.position.x + (n.data as FactoryData).width && p.y <= n.position.y + (n.data as FactoryData).height);
+                        events.onSelect({ id: box ? box.id : '', add: false });
+                    }}
                     selectionKeyCode={null}
                     multiSelectionKeyCode={null}
                     onEdgeMouseEnter={(_, e) => setHoveredEdge(e.id)}

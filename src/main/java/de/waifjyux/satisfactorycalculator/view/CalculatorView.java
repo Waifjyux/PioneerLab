@@ -199,7 +199,15 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
         graph.onNewFactory(this::newFactory);
         graph.onHistory(e -> history(state, "redo".equals(e.action())));
 
-        state.addListener(this, change -> updateGraph());
+        state.addListener(this, change -> {
+            // the prompt after switching back to a kept logistics layout goes with the next change (a belt, Lay belts
+            // again, anything): its choices would throw that change away
+            if (lxPrompt != null && (change == CalculatorState.Change.DATA || change == CalculatorState.Change.SAVE)) {
+                lxPrompt.close();
+                lxPrompt = null;
+            }
+            updateGraph();
+        });
         updateGraph();
     }
 
@@ -663,6 +671,8 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
     // Back to a kept logistics layout (user 2026-12-03): the changed sections are laid again right away (prepared in
     // the background while the factory was simple, LogisticsPrefetch); when something changed, a prompt offers the
     // other ways for 30 s: keep the belts and clean up, or back to the layout as it was left
+    private com.vaadin.flow.component.notification.Notification lxPrompt;
+
     private void backToLogistics(int index, Factory factory) {
         GameSettings settings = state.getSettings();
         boolean changes = LogisticsSections.hasChanges(factory);
@@ -680,7 +690,11 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
                     + (moves > 0 ? " (factory moved to make room)" : ""));
             return;
         }
-        LogisticsPrompt.show(choice -> {
+        if (lxPrompt != null) {
+            lxPrompt.close();
+        }
+        lxPrompt = LogisticsPrompt.show(choice -> {
+            lxPrompt = null;
             int at = state.getSave().getFactories().indexOf(factory);
             if (at < 0 || !factory.isLogisticsMode()) {
                 Notifications.info("The factory changed meanwhile, nothing was done");

@@ -22,43 +22,45 @@ final class LogisticsPrompt {
     private LogisticsPrompt() {
     }
 
-    static void show(Consumer<LogisticsSections.Choice> chosen) {
+    static Notification show(Consumer<LogisticsSections.Choice> chosen) {
         Notification notification = new Notification();
         notification.setPosition(Notification.Position.TOP_CENTER);
         notification.setDuration(SECONDS * 1000);
-        Span text = new Span("You changed this factory in the simple mode: the changed sections were laid again, "
-                + "the rest is as you left it.");
+        Span text = new Span("Changed sections laid again");
+        text.getElement().setAttribute("title", "You changed this factory in the simple mode: only the sections the "
+                + "change touched were laid again, the rest is as you left it");
         text.addClassName("pl-note-text");
         Div head = new Div(VaadinIcon.INFO_CIRCLE.create(), text);
         head.addClassName("pl-lx-prompt-head");
+        // (it closes by itself after 30 s or with the next change of the world, CalculatorView)
         Button relay = new Button("Fine", VaadinIcon.CHECK.create(), e -> notification.close());
         relay.addThemeVariants(ButtonVariant.LUMO_PRIMARY, ButtonVariant.LUMO_SMALL);
+        relay.setIcon(null);
         relay.setTooltipText("Keep it like this: only the changed sections were laid again");
-        Button keep = new Button("Keep my belts, clean up", e -> {
+        Button keep = new Button("Keep old belts", e -> {
             notification.close();
             chosen.accept(LogisticsSections.Choice.KEEP);
         });
         keep.addThemeVariants(ButtonVariant.LUMO_SMALL);
         keep.setTooltipText("Your old belts, splitters and mergers as they were; only belts that lead nowhere any more "
                 + "are removed. New machines get no belts (Lay belts again does that)");
-        Button reset = new Button("Back to my last logistics layout", e -> {
+        Button reset = new Button("Last layout", e -> {
             notification.close();
             chosen.accept(LogisticsSections.Choice.RESET);
         });
-        reset.addThemeVariants(ButtonVariant.LUMO_SMALL, ButtonVariant.LUMO_TERTIARY);
+        reset.addThemeVariants(ButtonVariant.LUMO_SMALL);
         reset.setTooltipText("The factory exactly as you left the logistics mode: the changes you made in the simple "
                 + "mode are undone in this factory (Undo brings them back)");
-        Div buttons = new Div(relay, keep, reset);
-        buttons.addClassName("pl-lx-prompt-buttons");
         Div timer = new Div();
         timer.addClassName("pl-lx-prompt-timer");
         timer.getStyle().set("animation-duration", SECONDS + "s");
-        Div body = new Div(head, buttons, timer);
+        Div body = new Div(head, relay, keep, reset, timer);
         body.addClassName("pl-note");
         body.addClassName("pl-note-info");
         body.addClassName("pl-lx-prompt");
         notification.add(body);
         notification.open();
+        return notification;
     }
 
 }
