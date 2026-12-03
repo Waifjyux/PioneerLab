@@ -64,6 +64,10 @@ public final class SaveLimits {
                 connections -= factory.getConnections().size();
                 belts += factory.getLogistics().getBelts().size();
                 parts += factory.getLogistics().getParts().size();
+            } else if (factory.getLogisticsSave() != null && factory.getLogisticsSave().getLogistics() != null) {
+                // the logistics layout kept for switching back counts too
+                belts += factory.getLogisticsSave().getLogistics().getBelts().size();
+                parts += factory.getLogisticsSave().getLogistics().getParts().size();
             }
             for (FactoryMachine machine : factory.getMachines()) {
                 if (machine.getQuantity() > MAX_QUANTITY) {

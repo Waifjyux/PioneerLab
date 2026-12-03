@@ -52,11 +52,18 @@ final class LogisticsTidy {
     }
 
     static void tidy(Factory factory, GameSettings settings) {
+        tidy(factory, settings, null);
+    }
+
+    // only: the parts that may move / turn (sections laid again, the others stay as they are), null = all
+    static void tidy(Factory factory, GameSettings settings, Set<Integer> only) {
         Logistics lx = factory.getLogistics();
-        if (lx == null || lx.getParts().isEmpty()) {
+        if (lx == null || lx.getParts().isEmpty() || (only != null && only.isEmpty())) {
             return;
         }
-        new Run(factory, lx, settings).run();
+        Run run = new Run(factory, lx, settings);
+        run.only = only;
+        run.run();
     }
 
     private static final class Run {
@@ -72,6 +79,7 @@ final class LogisticsTidy {
         final Map<Integer, List<String>> handles = new HashMap<>();  // machine id -> inputs / outputs cache
         double top;
         double bottom;
+        Set<Integer> only;  // parts that may change, null = all
 
         Run(Factory factory, Logistics lx, GameSettings settings) {
             this.factory = factory;
@@ -117,6 +125,9 @@ final class LogisticsTidy {
                     if (System.nanoTime() > deadline) {
                         break;
                     }
+                    if (!movable(p)) {
+                        continue;
+                    }
                     changed |= improve(p);
                 }
                 if (!changed) {
@@ -132,7 +143,7 @@ final class LogisticsTidy {
                     Part q = parts.get(b.to().id());
                     // stacked (one above the other): in a row the single steps already find the straight line
                     if (Math.abs(p.getX() - q.getX()) <= SUB_WIDTH && Math.abs(p.getY() - q.getY()) >= SUB_HEIGHT - 1
-                            && Math.abs(p.getY() - q.getY()) <= 2 * SUB_HEIGHT) {
+                            && Math.abs(p.getY() - q.getY()) <= 2 * SUB_HEIGHT && movable(p) && movable(q)) {
                         pair(p, q);
                     }
                 }
@@ -183,7 +194,8 @@ final class LogisticsTidy {
                 // worst parts first; a part whose belts all run straight / with at most two corners and keep every
                 // rule is left as it is. Rounds 0 / 2: each part alone, rounds 1 / 3: with each part it is wired to
                 // (two parts next to each other often only fit when both turn)
-                List<Part> todo = bad(requestsOf, session, input);
+                List<Part> todo = new ArrayList<>(bad(requestsOf, session, input));
+                todo.removeIf(x -> !movable(x));
                 boolean changed = false;
                 for (Part p : todo) {
                     if (System.nanoTime() > deadline) {
@@ -197,6 +209,9 @@ final class LogisticsTidy {
                         if (System.nanoTime() > deadline) {
                             return;
                         }
+                        if (!movable(q)) {
+                            continue;
+                        }
                         changed |= refineGroup(List.of(p, q), PAIR_CANDIDATES, session, input, requestsOf);
                     }
                 }
@@ -204,6 +219,10 @@ final class LogisticsTidy {
                     return;
                 }
             }
+        }
+
+        boolean movable(Part p) {
+            return only == null || only.contains(p.getId());
         }
 
         // parts whose belts are not ideal yet, worst first

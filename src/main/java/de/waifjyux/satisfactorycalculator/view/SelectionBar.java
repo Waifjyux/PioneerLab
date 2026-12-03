@@ -262,11 +262,10 @@ class SelectionBar extends Div {
         Div group = new Div();
         group.addClassName("pl-seg-group");
         group.addClassName("pl-mode-switch");
+        // nothing is lost any more (the logistics layout is kept for switching back): no question first
         Button simple = new Button("Simple", e -> {
             if (state.getFactory().isLogisticsMode()) {
-                ConfirmDialogs.confirm("Back to the simple mode?", "Belts, splitters and mergers of this factory are "
-                                + "removed. The machines keep what really arrived on their belts.", "Simple mode",
-                        () -> logistics.accept(state.getSelectedFactoryIndex(), "simple"));
+                logistics.accept(state.getSelectedFactoryIndex(), "simple");
             }
         });
         Button lx = new Button("Logistics", e -> {
@@ -274,7 +273,8 @@ class SelectionBar extends Div {
                 logistics.accept(state.getSelectedFactoryIndex(), "logistics");
             }
         });
-        simple.setTooltipText("Machine groups with connections, amounts as planned");
+        simple.setTooltipText("Machine groups with connections, amounts as planned (the belts, splitters and mergers of "
+                + "the logistics mode are kept for switching back)");
         lx.setTooltipText("Experimental: every machine on its own, belts with tiers, splitters and mergers, the flow "
                 + "is simulated like in the game (a too small belt slows everything behind it)");
         for (Button b : List.of(simple, lx)) {

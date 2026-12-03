@@ -56,11 +56,16 @@ public final class LogisticsBuilder {
         if (old != null) {
             lx.setMaxBelt(old.getMaxBelt());
             lx.setMaxPipe(old.getMaxPipe());
+            lx.setSimplePlaces(old.getSimplePlaces());
         } else {
             // a factory switched to the logistics mode: the belts / pipes the player has unlocked (world settings)
             lx.setMaxBelt(settings.getMaxBelt());
             lx.setMaxPipe(settings.getMaxPipe());
+            lx.setSimplePlaces(simplePlaces(factory));
         }
+        // laid completely new: a kept logistics layout of the simple mode is not used any more
+        factory.setLogisticsSave(null);
+        factory.setPrepared(null);
         factory.setLogistics(lx);
         if (factory.getMachines().isEmpty()) {
             return;
@@ -83,6 +88,7 @@ public final class LogisticsBuilder {
             Logistics second = new Logistics();
             second.setMaxBelt(lx.getMaxBelt());
             second.setMaxPipe(lx.getMaxPipe());
+            second.setSimplePlaces(lx.getSimplePlaces());
             factory.getMachines().forEach(m -> {
                 m.setPosition(placed.get(m)[0], placed.get(m)[1]);
                 m.setQuantity(quantities.get(m));
@@ -178,16 +184,232 @@ public final class LogisticsBuilder {
         }
     }
 
-    // back to the simple mode: the derived connections stay, the free rows between the machines go away
+    // back to the simple mode: the derived connections stay, the free rows between the machines go away. The logistics
+    // layout is kept for switching back (user 2026-12-03, LogisticsSections), the machines go back to where they were
+    // in the simple mode (when every one of them was there; else the rows are packed onto whole cells)
     public static void toSimple(Factory factory) {
+        toSimple(factory, true);
+    }
+
+    // keep = false: the logistics layout is thrown away (e.g. an auto setup that was too big for it)
+    public static void toSimple(Factory factory, boolean keep) {
+        Logistics lx = factory.getLogistics();
+        boolean kept = keep && lx != null && !factory.getMachines().isEmpty();
+        factory.setLogisticsSave(kept ? de.waifjyux.satisfactorycalculator.backend.ui.LogisticsSave.of(factory) : null);
+        factory.setPrepared(null);
+        Map<Integer, double[]> places = lx == null ? null : lx.getSimplePlaces();
         factory.setLogistics(null);
-        compactRows(factory);
+        if (places != null && factory.getMachines().stream().allMatch(m -> places.containsKey(m.getId()))) {
+            factory.getMachines().forEach(m -> m.setPosition(places.get(m.getId())[0], places.get(m.getId())[1]));
+            if (simpleOverlap(factory)) {
+                compactRows(factory);
+            }
+        } else {
+            compactRows(factory);
+        }
+    }
+
+    // where the machines are (in the simple mode): kept with the logistics layout to go back there
+    private static Map<Integer, double[]> simplePlaces(Factory factory) {
+        Map<Integer, double[]> places = new HashMap<>();
+        factory.getMachines().forEach(m -> places.put(m.getId(), new double[]{m.getX(), m.getY()}));
+        return places;
+    }
+
+    public static Map<Integer, double[]> simplePlacesOf(Factory factory) {
+        return simplePlaces(factory);
+    }
+
+    // two machines on one cell of the simple grid
+    private static boolean simpleOverlap(Factory factory) {
+        Set<String> cells = new HashSet<>();
+        for (FactoryMachine m : factory.getMachines()) {
+            if (!cells.add(Math.round(m.getX() / CELL_WIDTH) + ":" + Math.round(m.getY() / CELL_HEIGHT))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     // rebuild the belts of a factory in the logistics mode (e.g. after more machines were added)
     public static void rebuild(Factory factory, GameSettings settings) {
         // the machines stay exactly where they are, only belts and parts are laid again
         toLogistics(factory, settings, false, false);
+    }
+
+    // ---------- Sections laid again (user 2026-12-03) ----------
+
+    // The AWESOME Sinks as many as their belts need (see sinkSlots), before the machines get their places. Returns the
+    // ids of the sinks that got more machines (wider: they count as changed)
+    public static Set<Integer> raiseSinks(Factory factory, GameSettings settings) {
+        Map<Integer, Integer> before = new HashMap<>();
+        factory.getMachines().forEach(m -> before.put(m.getId(), m.getQuantity()));
+        List<Connection> connections = List.copyOf(factory.getConnections());
+        sinkSlots(factory, buses(factory, connections, settings, true), connections, factory.getLogistics());
+        Set<Integer> grown = new HashSet<>();
+        factory.getMachines().forEach(m -> {
+            if (m.getQuantity() != before.get(m.getId())) {
+                grown.add(m.getId());
+            }
+        });
+        return grown;
+    }
+
+    // Lays only the sections a change touched, everything else stays exactly as it is (user: "re-lay by itself only the
+    // sections the change affects"). A section = one bus (a resource between machine groups, from the connections of the
+    // simple mode). Affected: every bus at a changed machine (other settings, other belts, new, moved, gone), and every
+    // bus whose kept belts go away with such a section (a merged line of the old layout can carry machines of several
+    // buses). The kept belts / parts of the affected sections are removed (whole lines: connected through their parts),
+    // also lines whose parts now lie under a machine; then only those buses are laid by the normal rules and only the
+    // new parts are tidied. The machines are already at their places of the logistics view.
+    // Returns the ids of the new parts.
+    public static Set<Integer> relay(Factory factory, GameSettings settings, Set<Integer> changed) {
+        Logistics lx = factory.getLogistics();
+        List<Connection> connections = List.copyOf(factory.getConnections());
+        List<Bus> buses = buses(factory, connections, settings, true);
+        Set<Integer> exists = new HashSet<>();
+        factory.getMachines().forEach(m -> exists.add(m.getId()));
+        Set<Bus> affected = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        for (Bus bus : buses) {
+            if (bus.sources().stream().anyMatch(m -> changed.contains(m.getId()))
+                    || bus.targets().stream().anyMatch(m -> changed.contains(m.getId()))) {
+                affected.add(bus);
+            }
+        }
+        // the kept lines: belts connected through their parts, each with its resource
+        List<Belt> belts = lx.getBelts();
+        int n = belts.size();
+        int[] parent = new int[n];
+        for (int i = 0; i < n; i++) {
+            parent[i] = i;
+        }
+        Map<Integer, Integer> atPart = new HashMap<>();
+        for (int i = 0; i < n; i++) {
+            for (End e : List.of(belts.get(i).from(), belts.get(i).to())) {
+                if (e.kind() == End.Kind.PART) {
+                    Integer other = atPart.putIfAbsent(e.id(), i);
+                    if (other != null) {
+                        parent[findRoot(parent, i)] = findRoot(parent, other);
+                    }
+                }
+            }
+        }
+        Map<Integer, Resource> resourceOf = LogisticsEditor.resolve(belts).belts();
+        Set<String> covered = machineCells(factory);
+        Set<Integer> removeRoots = new HashSet<>();
+        for (int i = 0; i < n; i++) {
+            Belt b = belts.get(i);
+            for (End e : List.of(b.from(), b.to())) {
+                boolean gone = e.kind() == End.Kind.MACHINE && (changed.contains(e.id()) || !exists.contains(e.id()));
+                boolean underMachine = e.kind() == End.Kind.PART && lx.findPart(e.id()) != null
+                        && covered.contains(LogisticsGrid.subCell(lx.findPart(e.id()).getX(), lx.findPart(e.id()).getY()));
+                if (gone || underMachine) {
+                    removeRoots.add(findRoot(parent, i));
+                }
+            }
+        }
+        // grow: affected buses take their connectors' lines along, lines taken away make their buses affected
+        boolean grew = true;
+        while (grew) {
+            grew = false;
+            Set<String> connectors = new HashSet<>();
+            for (Bus bus : affected) {
+                bus.sources().forEach(m -> connectors.add(m.getId() + "|" + bus.resource()));
+                bus.targets().forEach(m -> connectors.add(m.getId() + "|" + bus.resource()));
+            }
+            Set<String> lost = new HashSet<>();
+            for (int i = 0; i < n; i++) {
+                Belt b = belts.get(i);
+                Resource r = resourceOf.get(b.id());
+                for (End e : List.of(b.from(), b.to())) {
+                    if (e.kind() != End.Kind.MACHINE) {
+                        continue;
+                    }
+                    String key = e.id() + "|" + (r != null ? r.name() : e.handle());
+                    if (connectors.contains(key) && removeRoots.add(findRoot(parent, i))) {
+                        grew = true;
+                    }
+                }
+            }
+            for (int i = 0; i < n; i++) {
+                if (!removeRoots.contains(findRoot(parent, i))) {
+                    continue;
+                }
+                Belt b = belts.get(i);
+                Resource r = resourceOf.get(b.id());
+                for (End e : List.of(b.from(), b.to())) {
+                    if (e.kind() == End.Kind.MACHINE) {
+                        lost.add(e.id() + "|" + (r != null ? r.name() : e.handle()));
+                    }
+                }
+            }
+            for (Bus bus : buses) {
+                if (affected.contains(bus)) {
+                    continue;
+                }
+                String r = bus.resource().name();
+                boolean hit = bus.sources().stream().anyMatch(m -> lost.contains(m.getId() + "|" + r))
+                        || bus.targets().stream().anyMatch(m -> lost.contains(m.getId() + "|" + r));
+                if (hit) {
+                    affected.add(bus);
+                    grew = true;
+                }
+            }
+        }
+        // take the affected lines away (belts and the parts on them)
+        Set<Integer> goneParts = new HashSet<>();
+        List<Belt> keep = new ArrayList<>();
+        for (int i = 0; i < n; i++) {
+            Belt b = belts.get(i);
+            if (removeRoots.contains(findRoot(parent, i))) {
+                for (End e : List.of(b.from(), b.to())) {
+                    if (e.kind() == End.Kind.PART) {
+                        goneParts.add(e.id());
+                    }
+                }
+            } else {
+                keep.add(b);
+            }
+        }
+        lx.getBelts().clear();
+        lx.getBelts().addAll(keep);
+        lx.getParts().removeIf(p -> goneParts.contains(p.getId())
+                || covered.contains(LogisticsGrid.subCell(p.getX(), p.getY())));
+        if (affected.isEmpty()) {
+            return Set.of();
+        }
+        // lay the affected buses where there is room (the kept parts stay where they are)
+        Set<Integer> before = new HashSet<>();
+        lx.getParts().forEach(p -> before.add(p.getId()));
+        Map<FactoryMachine, Integer> rowOf = rows(factory);
+        Map<Integer, List<Bus>> sinkSlot = sinkSlots(factory, buses, connections, lx);
+        Lanes lanes = lanes(buses, rowOf, settings, false, lx, java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>()),
+                java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>()), new java.util.IdentityHashMap<>());
+        Set<String> used = new HashSet<>();
+        lx.getParts().forEach(p -> used.add(Math.round(p.getX()) + ":" + Math.round(p.getY())));
+        Set<String> machineCells = machineCells(factory);
+        for (Bus bus : buses) {
+            if (affected.contains(bus)) {
+                build(factory, lx, bus, rowOf, used, machineCells, sinkSlot, connections, settings, lanes, false);
+            }
+        }
+        sizeFromFlow(factory, settings);
+        Set<Integer> fresh = new HashSet<>();
+        lx.getParts().forEach(p -> {
+            if (!before.contains(p.getId())) {
+                fresh.add(p.getId());
+            }
+        });
+        LogisticsTidy.tidy(factory, settings, fresh);
+        return fresh;
+    }
+
+    private static int findRoot(int[] parent, int i) {
+        while (parent[i] != i) {
+            parent[i] = parent[parent[i]];
+            i = parent[i];
+        }
+        return i;
     }
 
     // ---------- Layout ----------

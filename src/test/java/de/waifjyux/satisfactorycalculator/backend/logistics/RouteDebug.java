@@ -186,6 +186,31 @@ class RouteDebug {
         f.connectPorts(settings);
     }
 
+    // the browser flow of flow-lx-keep.mjs: logistics, simple, 4 wire makers, back (sections laid again)
+    @Test
+    void manualSections() {
+        GameSettings settings = new GameSettings();
+        settings.setMaxBelt(Transport.BELT_MK1);
+        Factory f = new Factory("w", 0, 0);
+        fillCopperWire(f, settings);
+        LogisticsBuilder.toLogistics(f, settings, true);
+        f.refresh(settings);
+        LogisticsBuilder.toSimple(f);
+        FactoryMachine wire = f.getMachines().stream().filter(m -> m.getMachine() == Machines.CONSTRUCTOR).findFirst().orElseThrow();
+        wire.setQuantity(4);
+        f.getConnections().forEach(c -> System.out.println("SIMPLE " + c));
+        System.out.println("CHANGED " + LogisticsSections.changed(f));
+        LogisticsSections.restore(f, settings, LogisticsSections.Choice.RELAY);
+        f.refresh(settings);
+        for (Belt b : f.getLogistics().getBelts()) {
+            LogisticsSimulation.BeltFlow fl = f.getLogistics().getResult().belts().get(b.id());
+            System.out.println("BELT " + b.id() + " " + b.from() + " -> " + b.to() + " " + b.tier() + " flow " + (fl == null ? null : fl.flow()));
+        }
+        f.getLogistics().getParts().forEach(p -> System.out.println("PART " + p.getId() + " " + p.getType() + " " + p.getX() + "," + p.getY()));
+        f.getMachines().forEach(m -> System.out.println("MACHINE " + m.getId() + " " + m.getMachine() + " x" + m.getQuantity() + " at " + m.getX() + "," + m.getY()));
+        f.getLogistics().getResult().instances().forEach((id, r) -> System.out.println("RATIO " + f.getMachine(id).getMachine() + " " + java.util.Arrays.toString(r)));
+    }
+
     @Test
     void manual() throws Exception {
         GameSettings settings = new GameSettings();

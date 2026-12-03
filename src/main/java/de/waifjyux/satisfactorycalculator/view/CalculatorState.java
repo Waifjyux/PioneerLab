@@ -411,6 +411,8 @@ class CalculatorState {
         // links whose resource is no longer made / needed go away (e.g. after a recipe change)
         save.removeInvalidLinks();
         record();
+        // simple factories with a kept logistics layout: the changed sections are laid again in the background
+        LogisticsPrefetch.changed(save);
         // a deleted factory / machine / connection / link can not stay selected
         if (isMultiSelection() && selectedFactoryIndex < save.getFactories().size()) {
             Factory factory = getFactory();

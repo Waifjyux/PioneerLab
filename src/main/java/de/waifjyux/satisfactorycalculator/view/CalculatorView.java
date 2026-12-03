@@ -32,6 +32,7 @@ import de.waifjyux.satisfactorycalculator.backend.ui.GameSettings;
 import de.waifjyux.satisfactorycalculator.backend.logistics.Belt;
 import de.waifjyux.satisfactorycalculator.backend.logistics.End;
 import de.waifjyux.satisfactorycalculator.backend.logistics.LogisticsBuilder;
+import de.waifjyux.satisfactorycalculator.backend.logistics.LogisticsSections;
 import de.waifjyux.satisfactorycalculator.backend.logistics.LogisticsEditor;
 import de.waifjyux.satisfactorycalculator.backend.logistics.LogisticsGrid;
 import de.waifjyux.satisfactorycalculator.backend.logistics.LogisticsSimulation;
@@ -362,6 +363,22 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
                 }
             }
             Notifications.error(problem);
+        } else {
+            // a whole factory dragged by its header: the places kept for the other mode move along
+            for (Factory factory : state.getSave().getFactories()) {
+                double[] f = before.get(factory);
+                if (factory.getMachines().isEmpty() || (f[0] == factory.getX() && f[1] == factory.getY())) {
+                    continue;
+                }
+                double[] first = before.get(factory.getMachines().getFirst());
+                double dx = factory.getMachines().getFirst().getX() - first[0];
+                double dy = factory.getMachines().getFirst().getY() - first[1];
+                boolean together = (dx != 0 || dy != 0) && factory.getMachines().stream().allMatch(m ->
+                        Math.abs(m.getX() - before.get(m)[0] - dx) < 0.5 && Math.abs(m.getY() - before.get(m)[1] - dy) < 0.5);
+                if (together) {
+                    factory.shiftKept(dx, dy);
+                }
+            }
         }
         // the factory boxes grow / shrink around their machines (a move can be undone like every other change)
         state.dataChanged();
@@ -467,7 +484,7 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
         if (factory.isLogisticsMode()) {
             String tooBig = de.waifjyux.satisfactorycalculator.backend.ui.SaveLimits.logisticsProblem(factory);
             if (tooBig != null) {
-                LogisticsBuilder.toSimple(factory);
+                LogisticsBuilder.toSimple(factory, false);
                 Notifications.info(tooBig + ". The factory stays in the simple mode.");
             } else {
                 SelectionBar.applyWorldTiers(factory, state.getSettings());
@@ -563,6 +580,7 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
 
     private static void shift(Factory factory, double dx) {
         factory.setPosition(factory.getX() + dx, factory.getY());  // an empty box is placed by its stored position
+        factory.shiftKept(dx, 0);
         factory.getMachines().forEach(m -> m.setPosition(m.getX() + dx, m.getY()));
         if (factory.isLogisticsMode()) {
             factory.getLogistics().getParts().forEach(p -> p.setX(p.getX() + dx));
@@ -594,6 +612,10 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
                     Notifications.error(tooBig);
                     return;
                 }
+                if (factory.getLogisticsSave() != null) {
+                    backToLogistics(index, factory);
+                    return;
+                }
                 LogisticsBuilder.toLogistics(factory, settings, true);
                 factory.refresh(settings);
                 int moves = makeRoom(factory);
@@ -605,7 +627,8 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
             case "simple" -> {
                 factory.refresh(settings);
                 LogisticsBuilder.toSimple(factory);
-                Notifications.success("Simple mode: the belts carry what really arrived in the logistics mode");
+                makeRoom(factory);
+                Notifications.success("Simple mode: belts, splitters and mergers are kept for the logistics mode");
             }
             case "balanced" -> {
                 // after Auto balance: the connections hold the balanced amounts (not simulated again before), the
@@ -635,6 +658,44 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
         }
         state.dataChanged();
         state.selectFactory(index);
+    }
+
+    // Back to a kept logistics layout (user 2026-12-03): the changed sections are laid again right away (prepared in
+    // the background while the factory was simple, LogisticsPrefetch); when something changed, a prompt offers the
+    // other ways for 30 s: keep the belts and clean up, or back to the layout as it was left
+    private void backToLogistics(int index, Factory factory) {
+        GameSettings settings = state.getSettings();
+        boolean changes = LogisticsSections.hasChanges(factory);
+        Factory before = changes ? factory.copy() : null;
+        if (before != null) {
+            before.setPrepared(null);
+        }
+        LogisticsSections.restore(factory, settings, LogisticsSections.Choice.RELAY);
+        factory.refresh(settings);
+        int moves = makeRoom(factory);
+        state.dataChanged();
+        state.selectFactory(index);
+        if (!changes) {
+            Notifications.success("Logistics mode: your belts, splitters and mergers are back"
+                    + (moves > 0 ? " (factory moved to make room)" : ""));
+            return;
+        }
+        LogisticsPrompt.show(choice -> {
+            int at = state.getSave().getFactories().indexOf(factory);
+            if (at < 0 || !factory.isLogisticsMode()) {
+                Notifications.info("The factory changed meanwhile, nothing was done");
+                return;
+            }
+            Factory fresh = before.copy();
+            factory.replaceContent(fresh);
+            LogisticsSections.restore(factory, settings, choice);
+            factory.refresh(settings);
+            int moved = makeRoom(factory);
+            state.dataChanged();
+            state.selectFactory(at);
+            Notifications.success((choice == LogisticsSections.Choice.KEEP ? "Your belts are kept, unused ones removed"
+                    : "Back to the logistics layout as you left it") + (moved > 0 ? " (factory moved to make room)" : ""));
+        });
     }
 
     // a belt dragged between two connectors (logistics mode)

@@ -53,6 +53,14 @@ public class Factory {
     // logistics mode (every machine on its own, belts with tiers, splitters / mergers), null = simple mode. In the
     // logistics mode the connections are derived from the simulated flow (refresh), see LogisticsSimulation
     private de.waifjyux.satisfactorycalculator.backend.logistics.Logistics logistics;
+    // simple mode: the logistics mode as it was when the player left it (kept for switching back), null = none
+    private LogisticsSave logisticsSave;
+    // simple mode: the changed sections already laid again in the background (LogisticsPrefetch), not saved
+    @JsonIgnore
+    private volatile de.waifjyux.satisfactorycalculator.backend.logistics.LogisticsSections.Prepared prepared;
+    // the background job that is preparing it (cancelled by the next change), not saved
+    @JsonIgnore
+    private volatile java.util.concurrent.Future<?> preparing;
 
     public Factory(String name, int gridX, int gridY) {
         this.name = name;
@@ -74,7 +82,44 @@ public class Factory {
         if (logistics != null) {
             logistics = new de.waifjyux.satisfactorycalculator.backend.logistics.Logistics();
         }
+        logisticsSave = null;
+        prepared = null;
         return removed;
+    }
+
+    // the whole factory moved: the places kept for the other mode move along (simple places in the logistics mode,
+    // the kept logistics layout in the simple mode)
+    public void shiftKept(double dx, double dy) {
+        if (logistics != null && logistics.getSimplePlaces() != null) {
+            logistics.getSimplePlaces().values().forEach(p -> {
+                p[0] += dx;
+                p[1] += dy;
+            });
+        }
+        if (logisticsSave != null) {
+            logisticsSave.getMachines().forEach(m -> m.setPosition(m.getX() + dx, m.getY() + dy));
+            if (logisticsSave.getLogistics() != null) {
+                logisticsSave.getLogistics().getParts().forEach(p -> {
+                    p.setX(p.getX() + dx);
+                    p.setY(p.getY() + dy);
+                });
+            }
+            prepared = null;
+        }
+    }
+
+    // a deep copy (json round trip), e.g. to work on it in the background
+    public Factory copy() {
+        return Json.read(Json.write(this), Factory.class);
+    }
+
+    // takes over machines, connections and both logistics states of another factory (name / place stay)
+    public void replaceContent(Factory other) {
+        machines = other.machines;
+        connections = other.connections;
+        logistics = other.logistics;
+        logisticsSave = other.logisticsSave;
+        prepared = null;
     }
 
     // ---------- Logistics mode ----------

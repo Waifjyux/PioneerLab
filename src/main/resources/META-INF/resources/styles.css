@@ -1514,6 +1514,47 @@ vaadin-notification-card::part(content) {
 .pl-note-warning { --pl-note-color: var(--pl-warn); }
 .pl-note-error   { --pl-note-color: var(--pl-red); }
 
+/* back to a kept logistics layout: what was done + the other two ways, a bar running down for 30 s */
+.pl-note.pl-lx-prompt {
+    position: relative;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    padding-bottom: 12px;
+    max-width: 560px;
+    overflow: hidden;
+}
+
+.pl-lx-prompt-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.pl-lx-prompt-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding-left: 28px;
+}
+
+.pl-lx-prompt-timer {
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    height: 3px;
+    width: 100%;
+    background: var(--pl-note-color);
+    opacity: 0.7;
+    transform-origin: left;
+    animation: pl-prompt-time linear forwards;
+}
+
+@keyframes pl-prompt-time {
+    from { transform: scaleX(1); }
+    to { transform: scaleX(0); }
+}
+
 /* ---------- Logistics mode: selection bar ---------- */
 
 .pl-selection .pl-seg-group {

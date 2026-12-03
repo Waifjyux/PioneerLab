@@ -27,6 +27,8 @@ public class Logistics {
     // lines that would need more (user 2026-12-01)
     private Transport maxBelt;
     private Transport maxPipe;
+    // where the machines were in the simple mode (machine id -> x, y): switching back puts them there again
+    private java.util.Map<Integer, double[]> simplePlaces;
     // result of the last simulation (not saved)
     @JsonIgnore
     private LogisticsSimulation.Result result;
