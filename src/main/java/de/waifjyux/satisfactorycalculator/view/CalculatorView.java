@@ -772,7 +772,8 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
         minX -= PADDING;
         minY -= HEADER;
         maxX += PADDING;
-        maxY += FOOTER;
+        // logistics: one more sub row below the machines, the belts to the output port need room around its chips
+        maxY += FOOTER + (factory.isLogisticsMode() ? SUB_HEIGHT : 0);
         return new Rect(minX, minY, Math.max(MIN_FACTORY_WIDTH, maxX - minX), Math.max(MIN_FACTORY_HEIGHT, maxY - minY));
     }
 
@@ -1362,17 +1363,22 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
         for (int i = 0; i < machine.getQuantity(); i++) {
             if (machine.isOpen()) {
                 machines.add(new FactoryGraph.LxMachine(i, 0, "", "stopped",
-                        "No recipe yet: connect a belt, the recipe follows from it (or pick one below)", null));
+                        "No recipe yet: connect a belt, the recipe follows from it (or pick one below)", null, null));
                 continue;
             }
             if (noPorts) {
-                machines.add(new FactoryGraph.LxMachine(i, 1, "", "full", "Runs (no belts needed)", null));
+                machines.add(new FactoryGraph.LxMachine(i, 1, "", "full", "Runs (no belts needed)", null, null));
                 continue;
             }
             if (machine.isAcceptingAnyItem()) {
-                boolean connected = flows.containsKey("in:" + i + ":" + End.ANY);
+                Float sunk = flows.get("in:" + i + ":" + End.ANY);
+                boolean connected = sunk != null;
+                // a sink: what the belt brings (it takes everything)
+                List<FactoryGraph.LxRate> taken = ins.stream()
+                        .map(h -> End.ANY.equals(h) && sunk != null ? new FactoryGraph.LxRate(Format.number(sunk), null) : null)
+                        .toList();
                 machines.add(new FactoryGraph.LxMachine(i, connected ? 1 : 0, "", connected ? "full" : "stopped",
-                        connected ? "Takes everything that comes in" : "No belt into this sink", null));
+                        connected ? "Takes everything that comes in" : "No belt into this sink", null, taken));
                 continue;
             }
             float ratio = ratios == null || i >= ratios.length ? 0 : ratios[i];
@@ -1410,8 +1416,19 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
             tip += "\n" + (!outs.isEmpty() ? "Makes " : "Uses ") + Format.perMinute(shownRes, ratio * rate) + " "
                     + shownRes.getDisplayName() + " (" + Format.perMinute(shownRes, rate) + " at 100 %)";
             // below 100 %: what it makes (status color) / what it could make (grey)
+            // what each input connector takes in per minute (what it uses at the speed it runs)
+            List<FactoryGraph.LxRate> taken = new ArrayList<>();
+            for (String r : ins) {
+                if (End.ANY.equals(r)) {
+                    taken.add(null);
+                    continue;
+                }
+                float perMachine = need.getOrDefault(Resource.valueOf(r), 0f) / machine.getQuantity();
+                taken.add(new FactoryGraph.LxRate(Format.number(ratio * perMachine),
+                        status.equals("full") ? null : Format.number(perMachine)));
+            }
             machines.add(new FactoryGraph.LxMachine(i, ratio, label, status, tip,
-                    status.equals("full") ? null : Format.number(rate)));
+                    status.equals("full") ? null : Format.number(rate), taken));
         }
         return new FactoryGraph.Lx(LogisticsGrid.subColumns(machine), LogisticsGrid.columnsPerMachine(type), inputs, outputs, machines);
     }

@@ -89,7 +89,11 @@ type FactoryData = {
 
 // logistics mode: the single machines of a group (offset = connector column inside one machine)
 type LxPort = { handle: string; name: string; icon: string | null; fluid: boolean; offset: number };
-type LxMachine = { index: number; ratio: number; label: string; status: 'full' | 'partial' | 'stopped'; tip: string; possible: string | null };
+type LxRate = { label: string; possible: string | null };
+type LxMachine = {
+    index: number; ratio: number; label: string; status: 'full' | 'partial' | 'stopped'; tip: string; possible: string | null;
+    inputs: (LxRate | null)[] | null; // what comes in per minute at every input connector (order of Lx.inputs)
+};
 type Lx = { cells: number; columns: number; inputs: LxPort[]; outputs: LxPort[]; machines: LxMachine[] };
 
 type MachineData = {
@@ -366,6 +370,14 @@ function LxMachineNode({ id, data, selected }: NodeProps<MachineFlowNode>) {
                         {p.icon ? <img src={p.icon} alt="" width={16} height={16} draggable={false} /> : <span>{data.acceptsAnyItem ? '*' : '+'}</span>}
                     </div>
                 )))}
+                {lx.machines.map((m) => lx.inputs.map((p, k) => {
+                    const rate = m.inputs?.[k];
+                    return rate && (
+                        <div key={`r${m.index}${p.handle}`} className={`pl-lx-in-rate pl-lx-${m.status}`} style={{ left: columnX(m.index, p.offset) }}>
+                            {rate.label}{rate.possible && <span className="pl-lx-possible">/{rate.possible}</span>}<span className="pl-lx-unit">/min</span>
+                        </div>
+                    );
+                }))}
                 <div className="pl-machine-body pl-lx-body">
                     <MachineIcon type={data.type} size={40} />
                     <div className="pl-machine-text">
@@ -943,8 +955,10 @@ function layoutFactories(nodes: FlowNode[]): FlowNode[] {
         const minY = Math.min(...inside.map((m) => m.position.y), ...own.map((p) => p.position.y)) - HEADER;
         const maxX = Math.max(...inside.map((m) => m.position.x + (m.data.lx ? m.data.lx.cells * SUB_W : CELL_WIDTH)),
             ...own.map((p) => p.position.x + SUB_W)) + PADDING;
+        // logistics: one more sub row below the machines, the belts to the output port need room around its chips
+        // (same as CalculatorView.bounds)
         const maxY = Math.max(...inside.map((m) => m.position.y + (m.data.lx ? LX_H : CELL_HEIGHT)),
-            ...own.map((p) => p.position.y + SUB_H)) + FOOTER;
+            ...own.map((p) => p.position.y + SUB_H)) + FOOTER + (n.data.logistics ? SUB_H : 0);
         const width = Math.max(MIN_FACTORY_WIDTH, maxX - minX);
         const height = Math.max(MIN_FACTORY_HEIGHT, maxY - minY);
         if (n.position.x === minX && n.position.y === minY && n.data.width === width && n.data.height === height) {

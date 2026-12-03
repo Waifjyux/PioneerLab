@@ -42,7 +42,13 @@ public class FactoryGraph extends ReactAdapterComponent implements HasSize {
     }
 
     // ratio = how fast this machine runs (0..1), status = "full" / "partial" / "stopped", tip = why
-    public record LxMachine(int index, float ratio, String label, String status, String tip, String possible) {
+    // inputs = what comes in per minute at every input connector (same order as Lx.inputs), null = nothing shown
+    public record LxMachine(int index, float ratio, String label, String status, String tip, String possible,
+                            List<LxRate> inputs) {
+    }
+
+    // an amount per minute at a connector: label = what really flows, possible = what it would be at 100 % (null = same)
+    public record LxRate(String label, String possible) {
     }
 
     public record Lx(int cells, int columns, List<LxPort> inputs, List<LxPort> outputs, List<LxMachine> machines) {

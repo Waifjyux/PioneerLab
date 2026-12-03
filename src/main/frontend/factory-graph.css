@@ -798,6 +798,22 @@ factory-graph {
 }
 
 .pl-lx-partial .pl-lx-ratio { color: var(--pl-warn); }
+/* what comes in per minute, right below each input connector */
+.pl-lx-in-rate {
+    position: absolute;
+    top: 29px;
+    transform: translateX(-50%);
+    white-space: nowrap;
+    font-size: 10px;
+    font-weight: 700;
+    color: var(--pl-green);
+    pointer-events: none;
+    z-index: 2;
+}
+.pl-lx-in-rate.pl-lx-partial { color: var(--pl-warn); }
+.pl-lx-in-rate.pl-lx-stopped { color: var(--pl-red); }
+.pl-lx-in-rate .pl-lx-possible,
+.pl-lx-in-rate .pl-lx-unit { color: var(--pl-muted); font-weight: 600; }
 /* what the machine could make at 100 % and the unit: grey behind what it really makes */
 .pl-lx-ratio .pl-lx-possible,
 .pl-lx-ratio .pl-lx-unit { color: var(--pl-muted); font-weight: 600; }
@@ -846,7 +862,7 @@ factory-graph {
     z-index: 1;
     flex: 1;
     pointer-events: none;
-    padding: 30px 10px 40px;
+    padding: 42px 10px 36px; /* room for the input rates on top */
     justify-content: center;
 }
 
