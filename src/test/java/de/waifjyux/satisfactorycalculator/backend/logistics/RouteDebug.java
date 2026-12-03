@@ -90,6 +90,7 @@ class RouteDebug {
         GameSettings settings = new GameSettings();
         LogisticsBuilder.FALLBACK = !Boolean.getBoolean("nofallback");
         LogisticsBuilder.SEGMENTS = !Boolean.getBoolean("nosegments");
+        LogisticsBuilder.SIMPLE = !Boolean.getBoolean("nosimple");
         String item = System.getProperty("item", "REINFORCED_IRON_PLATE");
         float amount = Float.parseFloat(System.getProperty("amount", "40"));
         Transport max = Transport.valueOf(System.getProperty("max", "BELT_MK3"));
@@ -136,7 +137,73 @@ class RouteDebug {
         f.getLogistics().getResult().belts().forEach((id, b) -> { if (b.tooSmall()) System.out.println("SMALL belt " + id + " " + b); });
         Path out = Path.of("target/route-debug");
         Files.createDirectories(out);
-        Files.writeString(out.resolve(item + "-" + System.getProperty("amount", "40") + "-" + max + ".svg"), svg(f, settings, routes));
+        Files.writeString(out.resolve(item + "-" + System.getProperty("amount", "40") + "-" + max
+                + (Boolean.getBoolean("nosimple") ? "-nosimple" : "") + ".svg"), svg(f, settings, routes));
+    }
+
+    // the user's hand built factory (2026-12-03): 2 miners (copper, normal) -> 4 smelters -> 3 wire constructors + a sink
+    // for the rest, wire to the output port; then switched to logistics. -Dmax=BELT_MK1 (default: all tiers)
+    static Factory copperWire(GameSettings settings) {
+        Factory f = new Factory("w", 0, 0);
+        fillCopperWire(f, settings);
+        String max = System.getProperty("max");
+        settings.setMaxBelt(max == null ? null : Transport.valueOf(max));
+        LogisticsBuilder.toLogistics(f, settings, true);
+        f.refresh(settings);
+        return f;
+    }
+
+    // the same as a save (simple mode, max belt Mk.1) to load in the browser: target/route-debug/copper-wire.json
+    @Test
+    void manualSave() throws Exception {
+        de.waifjyux.satisfactorycalculator.backend.ui.FactorySave save = new de.waifjyux.satisfactorycalculator.backend.ui.FactorySave("Copper wire");
+        save.getSettings().setMaxBelt(Transport.BELT_MK1);
+        Factory f = save.addFactory("Factory 1", 0, 0);
+        fillCopperWire(f, save.getSettings());
+        Files.createDirectories(Path.of("target/route-debug"));
+        Files.writeString(Path.of("target/route-debug/copper-wire.json"), save.toJson());
+    }
+
+    static void fillCopperWire(Factory f, GameSettings settings) {
+        FactoryMachine miners = f.addMachine(Machines.MINER_MK1);
+        miners.setExtractedResource(Resource.COPPER_ORE);
+        miners.setNodeQuality(ResourceQuality.NORMAL);
+        miners.setQuantity(2);
+        miners.setPosition(60, 60);
+        FactoryMachine smelters = f.addMachine(Machines.SMELTER);
+        smelters.setRecipe(de.waifjyux.satisfactorycalculator.backend.recipe.recipes.SmelterRecipes.COPPER_INGOT);
+        smelters.setQuantity(4);
+        smelters.setPosition(60, 300);
+        FactoryMachine wire = f.addMachine(Machines.CONSTRUCTOR);
+        wire.setRecipe(de.waifjyux.satisfactorycalculator.backend.recipe.recipes.ConstructorRecipes.WIRE);
+        wire.setQuantity(3);
+        wire.setPosition(60, 540);
+        FactoryMachine sink = f.addMachine(Machines.AWESOME_SINK);
+        sink.setPosition(-200, 540);
+        f.connect(miners.getId(), smelters.getId(), Resource.COPPER_ORE, settings);
+        f.connect(smelters.getId(), wire.getId(), Resource.COPPER_INGOT, settings);
+        f.connect(smelters.getId(), sink.getId(), Resource.COPPER_INGOT, settings);
+        f.connectPorts(settings);
+    }
+
+    @Test
+    void manual() throws Exception {
+        GameSettings settings = new GameSettings();
+        LogisticsBuilder.FALLBACK = !Boolean.getBoolean("nofallback");
+        Factory f = copperWire(settings);
+        f.getConnections().forEach(c -> System.out.println("CONN " + c));
+        for (Belt b : f.getLogistics().getBelts()) {
+            LogisticsSimulation.BeltFlow fl = f.getLogistics().getResult().belts().get(b.id());
+            System.out.println("BELT " + b.id() + " " + b.from() + " -> " + b.to() + " " + b.tier() + " flow " + (fl == null ? null : fl.flow()));
+        }
+        f.getLogistics().getParts().forEach(p -> System.out.println("PART " + p.getId() + " " + p.getType() + " " + p.getX() + "," + p.getY() + " rot " + p.getRotation()));
+        f.getLogistics().getResult().instances().forEach((id, ratios) -> System.out.println("RATIO " + f.getMachine(id).getMachine() + " " + java.util.Arrays.toString(ratios)));
+        LogisticsRoutes.Drawing drawing = LogisticsRoutes.drawing(f.getLogistics(), f.getLogistics().getResult(),
+                r -> f.getPortOutputs().getOrDefault(r, 0f) >= 0.01f);
+        Map<Integer, LogisticsRouter.Route> routes = LogisticsRoutes.route(f, settings, drawing, 3000);
+        Path out = Path.of("target/route-debug");
+        Files.createDirectories(out);
+        Files.writeString(out.resolve("copper-wire-" + System.getProperty("max", "ALL") + ".svg"), svg(f, settings, routes));
     }
 
     // -Dtest=RouteDebug#compare -Dcases=AUTOMATED_WIRING:20:BELT_MK3,MOTOR:10:BELT_MK3 : metrics without / with segments
@@ -150,7 +217,12 @@ class RouteDebug {
         for (String c : cases.split(",")) {
             String[] p = c.split(":");
             for (boolean seg : new boolean[]{false, true}) {
-                LogisticsBuilder.SEGMENTS = seg;
+                // -Dtoggle=simple: without / with the simple fractions instead of the segments
+                if ("simple".equals(System.getProperty("toggle"))) {
+                    LogisticsBuilder.SIMPLE = seg;
+                } else {
+                    LogisticsBuilder.SEGMENTS = seg;
+                }
                 Factory f = build(Resource.valueOf(p[0]), Float.parseFloat(p[1]), Transport.valueOf(p[2]), settings);
                 double worst = f.getLogistics().getResult().instances().values().stream()
                         .mapToDouble(r -> { double w = 1; for (float v : r) w = Math.min(w, v); return w; }).min().orElse(1);
@@ -159,5 +231,6 @@ class RouteDebug {
             }
         }
         LogisticsBuilder.SEGMENTS = true;
+        LogisticsBuilder.SIMPLE = true;
     }
 }

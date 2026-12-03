@@ -457,4 +457,77 @@ class LogisticsTest {
         LogisticsBuilder.rebuild(f, SETTINGS);
         assertEquals(before, f.getMachines().stream().map(m -> m.getX() + ":" + m.getY()).toList());
     }
+
+    // user 2026-12-03: hand built, max belt Mk.1, switched to logistics. Before: the ore merged into one line and split
+    // again (miners at 94 / 81 %), the ingots in one line with overflow splitters, a smelter at 50 % (75 ingots into
+    // one sink, a Mk.1 carries 60). Now: one splitter per miner, smelters straight to their constructors, 2 sinks
+    @Test
+    void simpleFractionsGetSimpleBelts() {
+        GameSettings settings = new GameSettings();
+        Factory f = new Factory("copper", 0, 0);
+        FactoryMachine miners = f.addMachine(Machines.MINER_MK1);
+        miners.setExtractedResource(Resource.COPPER_ORE);
+        miners.setNodeQuality(ResourceQuality.NORMAL);  // 60 each
+        miners.setQuantity(2);
+        miners.setPosition(60, 60);
+        FactoryMachine smelters = f.addMachine(Machines.SMELTER);
+        smelters.setRecipe(SmelterRecipes.COPPER_INGOT);  // 30 each
+        smelters.setQuantity(4);
+        smelters.setPosition(60, 300);
+        FactoryMachine wire = f.addMachine(Machines.CONSTRUCTOR);
+        wire.setRecipe(ConstructorRecipes.WIRE);  // 15 ingots each
+        wire.setQuantity(3);
+        wire.setPosition(60, 540);
+        FactoryMachine sink = f.addMachine(Machines.AWESOME_SINK);
+        sink.setPosition(-200, 540);
+        f.connect(miners.getId(), smelters.getId(), Resource.COPPER_ORE, settings);
+        f.connect(smelters.getId(), wire.getId(), Resource.COPPER_INGOT, settings);
+        f.connect(smelters.getId(), sink.getId(), Resource.COPPER_INGOT, settings);
+        f.connectPorts(settings);
+        settings.setMaxBelt(Transport.BELT_MK1);
+        LogisticsBuilder.toLogistics(f, settings, true);
+        f.refresh(settings);
+        Logistics lx = f.getLogistics();
+        // every miner straight into its own splitter, no merger anywhere on the ore
+        for (int i = 0; i < 2; i++) {
+            End out = End.machine(miners.getId(), i, Resource.COPPER_ORE.name());
+            Belt b = lx.getBelts().stream().filter(x -> x.from().equals(out)).findFirst().orElseThrow();
+            assertEquals(PartType.SPLITTER, lx.findPart(b.to().id()).getType());
+        }
+        // 2 ore splitters, 2 ingot splitters, 1 merger into a sink, 1 wire merger (90 wire on Mk.1: 2 belts to the port)
+        assertTrue(lx.getParts().size() <= 6, "parts: " + lx.getParts().size());
+        assertEquals(2, lx.getBelts().stream().filter(b -> b.to().kind() == End.Kind.PORT).count());
+        assertEquals(2, sink.getQuantity(), "75 ingots on Mk.1 belts need 2 sinks");
+        f.getLogistics().getResult().instances().forEach((id, ratios) -> {
+            for (float r : ratios) {
+                assertEquals(1f, r, 1e-3, f.getMachine(id).getMachine() + " runs at " + r);
+            }
+        });
+        assertEquals(90, f.getPortOutputs().get(Resource.WIRE), 1e-2);
+    }
+
+    // user 2026-12-03: 12 wire constructors had 12 belts into the output port. Neighbours share a line, as few lines as
+    // the max tier allows, about the same amount each
+    @Test
+    void outputsGoToThePortInFullLines() {
+        for (Transport max : List.of(Transport.BELT_MK1, Transport.BELT_MK3)) {
+            GameSettings settings = new GameSettings();
+            Factory f = new Factory("wire", 0, 0);
+            FactoryMachine wire = f.addMachine(Machines.CONSTRUCTOR);
+            wire.setRecipe(ConstructorRecipes.WIRE);  // 30 wire each
+            wire.setQuantity(12);
+            wire.setPosition(60, 60);
+            f.connectPorts(settings);
+            settings.setMaxBelt(max);
+            LogisticsBuilder.toLogistics(f, settings, true);
+            f.refresh(settings);
+            List<Belt> toPort = f.getLogistics().getBelts().stream()
+                    .filter(b -> b.to().kind() == End.Kind.PORT && b.to().handle().equals(Resource.WIRE.name())).toList();
+            assertEquals(max == Transport.BELT_MK1 ? 6 : 2, toPort.size(), max + ": belts into the port");
+            for (Belt b : toPort) {
+                assertEquals(max == Transport.BELT_MK1 ? 60 : 180, f.getLogistics().getResult().belts().get(b.id()).flow(), 1e-2);
+            }
+            assertEquals(360, f.getPortOutputs().get(Resource.WIRE), 1e-2);
+        }
+    }
 }
