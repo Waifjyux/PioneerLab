@@ -422,6 +422,9 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
         dialog[0] = new AutoSetupDialog(factory, state.getSettings(), picked -> {
             state.getSettings().setSelectedAltRecipes(new java.util.TreeSet<>(picked));
             state.dataChanged();
+        }, (belt, pipe) -> {
+            SelectionBar.setWorldTiers(state.getSettings(), belt, pipe);
+            state.dataChanged();
         }, plan -> {
             List<Factory> factories = state.getSave().getFactories();
             if (factoryIndex >= factories.size() || !java.util.Objects.equals(factories.get(factoryIndex).getName(), name)) {
@@ -429,9 +432,6 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
                 return;
             }
             Factory target = factories.get(factoryIndex);
-            if (target.isLogisticsMode()) {
-                SelectionBar.setMaxTiers(target, dialog[0].maxBelt(), dialog[0].maxPipe());
-            }
             buildPlan(target, plan);
         });
         dialog[0].open();
@@ -470,6 +470,7 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
                 LogisticsBuilder.toSimple(factory);
                 Notifications.info(tooBig + ". The factory stays in the simple mode.");
             } else {
+                SelectionBar.applyWorldTiers(factory, state.getSettings());
                 LogisticsBuilder.toLogistics(factory, state.getSettings(), true);
             }
         }
@@ -610,6 +611,7 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
                 // after Auto balance: the connections hold the balanced amounts (not simulated again before), the
                 // belts are laid from them so the new machines are connected too
                 FactoryMachine selected = state.getSelectedMachine();
+                SelectionBar.applyWorldTiers(factory, settings);
                 LogisticsBuilder.rebuild(factory, settings);
                 factory.refresh(settings);
                 pushOthers(index);
@@ -621,6 +623,7 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
             }
             case "rebuild" -> {
                 factory.refresh(settings);
+                SelectionBar.applyWorldTiers(factory, settings);
                 LogisticsBuilder.rebuild(factory, settings);
                 factory.refresh(settings);
                 int moves = makeRoom(factory);

@@ -115,63 +115,59 @@ class SelectionBar extends Div {
 
     // ---------- Factory ----------
 
-    // "Lay belts again" asks for the highest belt / pipe the player has unlocked first (stored in the factory)
+    // "Lay belts again" shows the belts / pipes the player has unlocked (world settings, user 2026-12-03) and lays the
+    // belts with them; a change here is saved for the whole world
     private com.vaadin.flow.component.popover.Popover layAgainPopover(Factory factory, Button target) {
         com.vaadin.flow.component.popover.Popover popover = new com.vaadin.flow.component.popover.Popover();
         popover.setTarget(target);
         popover.setPosition(com.vaadin.flow.component.popover.PopoverPosition.TOP);
         popover.addThemeVariants(com.vaadin.flow.component.popover.PopoverVariant.LUMO_ARROW);
         popover.addClassName("pl-tier-popover");
-        Transport[] belt = {factory.getLogistics().getMaxBelt() == null ? Transport.BELT_MK6 : factory.getLogistics().getMaxBelt()};
-        Transport[] pipe = {factory.getLogistics().getMaxPipe() == null ? Transport.PIPE_MK2 : factory.getLogistics().getMaxPipe()};
+        Transport[] belt = {state.getSettings().beltLimit()};
+        Transport[] pipe = {state.getSettings().pipeLimit()};
         Span title = new Span("Lay belts again");
         title.addClassName("pl-tier-title");
-        Span hint = new Span("Highest tier you have unlocked. Lines that need more are split into several.");
+        Span hint = new Span("Removes the belts, splitters and mergers of this factory and lays them again with what "
+                + "you have unlocked. Lines that need a faster belt are split into several.");
         hint.addClassName("pl-tier-hint");
+        TierPicker belts = new TierPicker("Your belts", false, belt[0], t -> belt[0] = t);
+        TierPicker pipes = new TierPicker("Your pipes", true, pipe[0], t -> pipe[0] = t);
+        popover.addOpenedChangeListener(e -> {
+            if (e.isOpened()) {
+                // the world may have been changed in the World panel meanwhile
+                belt[0] = state.getSettings().beltLimit();
+                pipe[0] = state.getSettings().pipeLimit();
+                belts.setValue(belt[0]);
+                pipes.setValue(pipe[0]);
+            }
+        });
+        Span saved = new Span("Saved for your whole world (World → Your progress).");
+        saved.addClassName("pl-tier-hint");
         Button lay = new Button("Lay belts again", VaadinIcon.REFRESH.create(), e -> {
             popover.close();
             if (state.getFactory() == null || !state.getFactory().isLogisticsMode()) {
                 return;
             }
-            setMaxTiers(state.getFactory(), belt[0], pipe[0]);
+            setWorldTiers(state.getSettings(), belt[0], pipe[0]);
             logistics.accept(state.getSelectedFactoryIndex(), "rebuild");
         });
         lay.addThemeVariants(ButtonVariant.LUMO_PRIMARY, ButtonVariant.LUMO_SMALL);
-        popover.add(new Div(title, hint, tierRow("Belts", Transport.BELT_MK1, belt, () -> { }), tierRow("Pipes", Transport.PIPE_MK1, pipe, () -> { }), lay));
+        popover.add(new Div(title, hint, belts, pipes, saved, lay));
         return popover;
     }
 
-    static void setMaxTiers(Factory factory, Transport belt, Transport pipe) {
-        factory.getLogistics().setMaxBelt(belt == Transport.BELT_MK6 ? null : belt);
-        factory.getLogistics().setMaxPipe(pipe == Transport.PIPE_MK2 ? null : pipe);
+    // the fastest tier = everything (null)
+    static void setWorldTiers(de.waifjyux.satisfactorycalculator.backend.ui.GameSettings settings, Transport belt, Transport pipe) {
+        settings.setMaxBelt(belt == Transport.BELT_MK6 ? null : belt);
+        settings.setMaxPipe(pipe == Transport.PIPE_MK2 ? null : pipe);
     }
 
-    // a row of seg buttons Mk.1 .. Mk.n for belts or pipes, value[0] = chosen
-    static Div tierRow(String label, Transport kind, Transport[] value, Runnable onChange) {
-        Span name = new Span(label);
-        name.addClassNames("pl-tier-label", "pl-auto-seg-label");
-        Div group = new Div();
-        group.addClassName("pl-seg-group");
-        List<Transport> tiers = java.util.Arrays.stream(Transport.values()).filter(t -> t.isFluid() == kind.isFluid()).toList();
-        java.util.Map<Transport, Button> buttons = new java.util.LinkedHashMap<>();
-        Runnable mark = () -> buttons.forEach((t, b) -> b.getElement().getClassList().set("pl-seg-active", t == value[0]));
-        for (Transport t : tiers) {
-            Button b = new Button(t.getShortName());
-            b.addClassName("pl-seg");
-            b.addThemeVariants(ButtonVariant.LUMO_SMALL);
-            b.setTooltipText(t.getDisplayName() + ": " + Format.number(t.getPerMinute()) + (t.isFluid() ? " m³" : "") + " / min");
-            b.addClickListener(e -> {
-                value[0] = t;
-                mark.run();
-                onChange.run();
-            });
-            buttons.put(t, b);
-            group.add(b);
+    // the factory is laid with the belts / pipes of the world
+    static void applyWorldTiers(Factory factory, de.waifjyux.satisfactorycalculator.backend.ui.GameSettings settings) {
+        if (factory.getLogistics() != null) {
+            factory.getLogistics().setMaxBelt(settings.getMaxBelt());
+            factory.getLogistics().setMaxPipe(settings.getMaxPipe());
         }
-        mark.run();
-        Div row = new Div(name, group);
-        row.addClassName("pl-tier-row");
-        return row;
     }
 
     private void buildFactory(Factory factory) {

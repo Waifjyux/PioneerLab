@@ -57,6 +57,9 @@ class WorldPanel extends Div {
             GameSettings::getPowerConsumptionMultiplier, GameSettings::setPowerConsumptionMultiplier);
     private final Select<AltRecipes> altRecipes = new Select<>();
     private final Button pickAlternates = new Button(VaadinIcon.LIST_SELECT.create(), e -> alternatesDialog());
+    // fastest belt / pipe the player has (user 2026-12-03): used by Auto setup and Lay belts again
+    private final TierPicker belts;
+    private final TierPicker pipes;
     private boolean updating;
 
     WorldPanel(CalculatorState state) {
@@ -97,6 +100,9 @@ class WorldPanel extends Div {
         });
         pickAlternates.setWidthFull();
 
+        belts = new TierPicker("Belts", false, state.getSettings().beltLimit(), t -> setTiers(t, null));
+        pipes = new TierPicker("Pipes", true, state.getSettings().pipeLimit(), t -> setTiers(null, t));
+
         com.vaadin.flow.component.html.Anchor privacy = new com.vaadin.flow.component.html.Anchor("privacy", "Privacy");
         privacy.setTarget(com.vaadin.flow.component.html.AnchorTarget.BLANK);
         com.vaadin.flow.component.html.Anchor legal = new com.vaadin.flow.component.html.Anchor("legal-notice", "Legal notice");
@@ -104,7 +110,11 @@ class WorldPanel extends Div {
         Div links = new Div(privacy, legal);
         links.addClassName("pl-world-links");
 
-        Div content = new Div(saveName, recipeCost, powerConsumption, altRecipes, pickAlternates, buttons(), links);
+        Div content = new Div(saveName,
+                section("Your progress", "What you have unlocked in the game. Auto setup only plans with these."),
+                belts, pipes, altRecipes, pickAlternates,
+                section("World rules", "Advanced game settings of your save (1 = normal)."),
+                recipeCost, powerConsumption, buttons(), links);
         content.addClassName("pl-drawer-content");
         add(tab, content);
 
@@ -114,6 +124,33 @@ class WorldPanel extends Div {
             }
         });
         load();
+    }
+
+    private static Div section(String title, String hint) {
+        Span name = new Span(title);
+        name.addClassName("pl-world-section-title");
+        Span text = new Span(hint);
+        text.addClassName("pl-world-section-hint");
+        Div section = new Div(name, text);
+        section.addClassName("pl-world-section");
+        return section;
+    }
+
+    // the fastest tier = "everything" (null, like old saves)
+    private void setTiers(de.waifjyux.satisfactorycalculator.backend.resource.Transport belt,
+                          de.waifjyux.satisfactorycalculator.backend.resource.Transport pipe) {
+        if (updating) {
+            return;
+        }
+        if (belt != null) {
+            state.getSettings().setMaxBelt(belt == de.waifjyux.satisfactorycalculator.backend.resource.Transport.BELT_MK6 ? null : belt);
+        }
+        if (pipe != null) {
+            state.getSettings().setMaxPipe(pipe == de.waifjyux.satisfactorycalculator.backend.resource.Transport.PIPE_MK2 ? null : pipe);
+        }
+        state.dataChanged();
+        Notifications.info("Auto setup and Lay belts again now use " + (belt != null ? "belts up to " + belt.getShortName()
+                : "pipes up to " + pipe.getShortName()) + ". Factories that are already built stay as they are.");
     }
 
     // For now (dev) a save is a json string to copy / paste, files come later
@@ -270,6 +307,8 @@ class WorldPanel extends Div {
         saveName.setValue(state.getSave().getName() == null ? "" : state.getSave().getName());
         getters.forEach((select, getter) -> select.setValue(getter.apply(state.getSettings())));
         altRecipes.setValue(state.getSettings().getAltRecipes());
+        belts.setValue(state.getSettings().beltLimit());
+        pipes.setValue(state.getSettings().pipeLimit());
         updating = false;
         updatePickButton();
     }

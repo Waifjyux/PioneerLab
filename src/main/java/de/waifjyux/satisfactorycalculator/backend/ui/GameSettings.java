@@ -1,6 +1,7 @@
 package de.waifjyux.satisfactorycalculator.backend.ui;
 
 import de.waifjyux.satisfactorycalculator.backend.recipe.MachineRecipe;
+import de.waifjyux.satisfactorycalculator.backend.resource.Transport;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
@@ -31,6 +32,19 @@ public class GameSettings {
 
     // Alternate recipes that are unlocked when altRecipes = SELECTED, keys from key(recipe)
     private Set<String> selectedAltRecipes = new TreeSet<>();
+
+    // fastest belt / pipe the player has unlocked (null = all): the logistics mode splits lines that need more
+    // (user 2026-12-03: set once in the world, used by Auto setup and Lay belts again)
+    private Transport maxBelt;
+    private Transport maxPipe;
+
+    public Transport beltLimit() {
+        return maxBelt == null ? Transport.BELT_MK6 : maxBelt;
+    }
+
+    public Transport pipeLimit() {
+        return maxPipe == null ? Transport.PIPE_MK2 : maxPipe;
+    }
 
     public enum AltRecipes {
         NONE, SELECTED, ALL

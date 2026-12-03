@@ -5,7 +5,6 @@ import com.vaadin.flow.component.button.Button;
 import com.vaadin.flow.component.button.ButtonVariant;
 import com.vaadin.flow.component.checkbox.Checkbox;
 import com.vaadin.flow.component.combobox.ComboBox;
-import com.vaadin.flow.component.details.Details;
 import com.vaadin.flow.component.dialog.Dialog;
 import com.vaadin.flow.component.html.Div;
 import com.vaadin.flow.component.html.Span;
@@ -71,8 +70,16 @@ class AutoSetupDialog extends Dialog {
             de.waifjyux.satisfactorycalculator.backend.resource.Transport.BELT_MK6};
     private final de.waifjyux.satisfactorycalculator.backend.resource.Transport[] maxPipe = {
             de.waifjyux.satisfactorycalculator.backend.resource.Transport.PIPE_MK2};
+    private final java.util.function.BiConsumer<de.waifjyux.satisfactorycalculator.backend.resource.Transport, de.waifjyux.satisfactorycalculator.backend.resource.Transport> saveTiers;
     private final Checkbox useExisting = new Checkbox("Use what machines already in the factory make");
-    private final Details more = new Details();
+    // "Planned for your game": summary chips, a click opens the option cards (user 2026-12-03: the options looked
+    // confusing, a first-time pioneer has to understand them at first sight)
+    private final Div chips = new Div();
+    private final Div cards = new Div();
+    private final Button change = new Button("Change");
+    private final Span minerHint = hint();
+    private final Span qualityHint = hint();
+    private final Span clockHint = hint();
     private final Div list = new Div();
     private final Div totals = new Div();
     private final Button build = new Button("Build", VaadinIcon.HAMMER.create());
@@ -99,8 +106,12 @@ class AutoSetupDialog extends Dialog {
         static final Use SINK = new Use(Kind.SINK, null);
     }
 
-    AutoSetupDialog(Factory factory, GameSettings worldSettings, Consumer<Set<String>> savePicked, Consumer<Plan> onBuild) {
+    AutoSetupDialog(Factory factory, GameSettings worldSettings, Consumer<Set<String>> savePicked,
+                    java.util.function.BiConsumer<de.waifjyux.satisfactorycalculator.backend.resource.Transport, de.waifjyux.satisfactorycalculator.backend.resource.Transport> saveTiers, Consumer<Plan> onBuild) {
         this.factory = factory;
+        this.saveTiers = saveTiers;
+        maxBelt[0] = worldSettings.beltLimit();
+        maxPipe[0] = worldSettings.pipeLimit();
         this.settings = GameSettings.fromJson(worldSettings.toJson());
         this.onBuild = onBuild;
         this.savePicked = savePicked;
@@ -209,8 +220,8 @@ class AutoSetupDialog extends Dialog {
         Div make = new Div(target, fuel, amount);
         make.addClassName("pl-auto-make");
 
-        // ---- alternate recipes ----
-        alternates = new Seg<>("Alternate recipes", List.of(AltRecipes.NONE, AltRecipes.SELECTED, AltRecipes.ALL),
+        // ---- planned for your game: what the player has (summary chips + option cards) ----
+        alternates = new Seg<>("", List.of(AltRecipes.NONE, AltRecipes.SELECTED, AltRecipes.ALL),
                 mode -> switch (mode) {
                     case NONE -> "Off";
                     case SELECTED -> "My unlocked";
@@ -226,46 +237,62 @@ class AutoSetupDialog extends Dialog {
         editPicked.setIcon(VaadinIcon.LIST_SELECT.create());
         editPicked.addClickListener(e -> pickAlternates());
         alternates.row.add(editPicked);
-        altHint.addClassName("pl-auto-hint");
-        Div altBox = new Div(alternates.row, altHint);
-        altBox.addClassName("pl-auto-alt");
-
-        // ---- more options (folded) ----
-        miner = new Seg<>("Miner", List.of(Machines.MINER_MK1, Machines.MINER_MK2, Machines.MINER_MK3),
+        altHint.addClassName("pl-auto-card-hint");
+        miner = new Seg<>("", List.of(Machines.MINER_MK1, Machines.MINER_MK2, Machines.MINER_MK3),
                 m -> m.getMachine().getName().replace("Miner ", ""), Machines.MINER_MK1, m -> replan());
-        quality = new Seg<>("Nodes", List.of(ResourceQuality.values()), Format::quality, ResourceQuality.NORMAL,
+        quality = new Seg<>("", List.of(ResourceQuality.values()), Format::quality, ResourceQuality.NORMAL,
                 q -> replan());
-        exactClock = new Seg<>("Machines", List.of(true, false),
-                exact -> exact ? "Adjust clock speed" : "Whole machines at 100 %", true, e -> replan());
-        exactClock.row.setTitle("Adjust clock speed: some machines run slower, nothing extra is made. "
-                + "Whole machines: easier to build, a bit more is made.");
+        exactClock = new Seg<>("", List.of(true, false),
+                exact -> exact ? "Exact" : "Round up", true, e -> replan());
         useExisting.setValue(true);
         useExisting.addValueChangeListener(e -> replan());
-        useExisting.setVisible(!factory.getMachines().isEmpty());
-        Div moreFields = new Div(miner.row, quality.row, exactClock.row, useExisting);
+        cards.add(card("Miners", "Which miner can you build?", miner.row, minerHint),
+                card("Ore nodes", "How pure are the nodes you mine?", quality.row, qualityHint),
+                card("Machines", "Exact numbers or round up?", exactClock.row, clockHint),
+                card("Alternate recipes", "Have you unlocked alternates with hard drives?", alternates.row, altHint));
         if (factory.isLogisticsMode()) {
-            if (factory.getLogistics().getMaxBelt() != null) {
-                maxBelt[0] = factory.getLogistics().getMaxBelt();
-            }
-            if (factory.getLogistics().getMaxPipe() != null) {
-                maxPipe[0] = factory.getLogistics().getMaxPipe();
-            }
-            Div belts = SelectionBar.tierRow("Belts up to", maxBelt[0], maxBelt, this::updateOptionTexts);
-            Div pipes = SelectionBar.tierRow("Pipes up to", maxPipe[0], maxPipe, this::updateOptionTexts);
-            belts.addClassName("pl-auto-seg");
-            pipes.addClassName("pl-auto-seg");
-            belts.getElement().setAttribute("title", "The highest belt you have unlocked: lines that need more are split");
-            moreFields.add(belts, pipes);
+            TierPicker belts = new TierPicker("Belts", false, maxBelt[0], t -> {
+                maxBelt[0] = t;
+                saveTiers.accept(maxBelt[0], maxPipe[0]);
+                updateOptionTexts();
+            });
+            TierPicker pipes = new TierPicker("Pipes", true, maxPipe[0], t -> {
+                maxPipe[0] = t;
+                saveTiers.accept(maxBelt[0], maxPipe[0]);
+                updateOptionTexts();
+            });
+            Span tiersHint = hint();
+            tiersHint.setText("Lines that need a faster belt are split into several. Saved for your whole world.");
+            Div tiers = new Div(belts, pipes);
+            tiers.addClassName("pl-auto-tiers");
+            Div card = card("Belts and pipes", "What is the fastest you can build?", tiers, tiersHint);
+            card.addClassName("pl-auto-card-wide");
+            cards.add(card);
         }
-        moreFields.addClassName("pl-auto-more");
-        more.add(moreFields);
-        more.addClassName("pl-auto-section");
+        if (!factory.getMachines().isEmpty()) {
+            Span existingHint = hint();
+            existingHint.setText("Machines that are already here and have something left feed the new ones first.");
+            cards.add(card("This factory", "Use what is already built?", useExisting, existingHint));
+        }
+        cards.addClassName("pl-auto-cards");
+        cards.setVisible(false);
+        chips.addClassName("pl-auto-chips");
+        change.setIcon(VaadinIcon.SLIDERS.create());
+        change.addThemeVariants(ButtonVariant.LUMO_TERTIARY, ButtonVariant.LUMO_SMALL);
+        change.addClassName("pl-auto-change");
+        change.addClickListener(e -> toggleCards());
+        Span setupTitle = new Span("Planned for your game");
+        setupTitle.addClassName("pl-auto-setup-title");
+        Div setupHead = new Div(setupTitle, chips, change);
+        setupHead.addClassName("pl-auto-setup-head");
+        Div setupBox = new Div(setupHead, cards);
+        setupBox.addClassName("pl-auto-setup-box");
 
         list.addClassName("pl-auto-list");
         totals.addClassName("pl-auto-totals");
         Div kind = new Div(powerMode.row);
         kind.addClassName("pl-auto-kind");
-        add(kind, make, altBox, more, list, totals);
+        add(kind, make, setupBox, list, totals);
 
         build.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
         build.addClickListener(e -> {
@@ -383,15 +410,74 @@ class AutoSetupDialog extends Dialog {
         editPicked.setVisible(picked);
         editPicked.setText("Edit list (" + settings.getSelectedAltRecipes().size() + ")");
         altHint.setText(switch (settings.getAltRecipes()) {
-            case NONE -> "Only the normal recipes. Good if you have not found any hard drives yet.";
-            case SELECTED -> "The alternates you unlocked with hard drives. Pick one per step in the list below.";
-            case ALL -> "Every alternate can be picked per step in the list below.";
+            case NONE -> "Only the normal recipes. Right if you have not found any hard drives yet.";
+            case SELECTED -> "Only the alternates you unlocked. Pick one per step in the build plan below.";
+            case ALL -> "Every alternate can be picked per step in the build plan below.";
         });
-        more.setSummaryText("More options: " + miner.value.getMachine().getName() + ", "
-                + Format.quality(quality.value).toLowerCase(java.util.Locale.ROOT) + " nodes, "
-                + (exactClock.value ? "adjust clock speed" : "whole machines at 100 %")
-                + (factory.isLogisticsMode() ? ", belts up to " + maxBelt[0].getShortName() + ", pipes up to "
-                + maxPipe[0].getShortName() : ""));
+        minerHint.setText(switch (miner.value) {
+            case MINER_MK2 -> "Mines twice as fast as the Mk.1.";
+            case MINER_MK3 -> "Mines four times as fast as the Mk.1.";
+            default -> "The first miner of the game.";
+        });
+        qualityHint.setText(switch (quality.value) {
+            case IMPURE -> "Half as much ore as a normal node.";
+            case PURE -> "Twice as much ore as a normal node.";
+            default -> "Most nodes are normal. Look at a node in the game to see it.";
+        });
+        clockHint.setText(exactClock.value
+                ? "Nothing is wasted: some machines run a bit slower (clock speed)."
+                : "Easiest to build: every machine at 100 %, a bit more is made.");
+        chips.removeAll();
+        chips.add(chip("Miner", miner.value.getMachine().getName().replace("Miner ", "")),
+                chip("Nodes", Format.quality(quality.value)),
+                chip("Machines", exactClock.value ? "Exact" : "Round up"),
+                chip("Alternates", switch (settings.getAltRecipes()) {
+                    case NONE -> "Off";
+                    case SELECTED -> settings.getSelectedAltRecipes().size() + " unlocked";
+                    case ALL -> "All";
+                }));
+        if (factory.isLogisticsMode()) {
+            chips.add(chip("Belts", "up to " + maxBelt[0].getShortName()), chip("Pipes", "up to " + maxPipe[0].getShortName()));
+        }
+    }
+
+    // a summary chip "Miner  Mk.1", a click opens the options
+    private Component chip(String label, String value) {
+        Span name = new Span(label);
+        name.addClassName("pl-auto-chip-label");
+        Span text = new Span(value);
+        text.addClassName("pl-auto-chip-value");
+        Span chip = new Span(name, text);
+        chip.addClassName("pl-auto-setting");
+        chip.addClickListener(e -> {
+            if (!cards.isVisible()) {
+                toggleCards();
+            }
+        });
+        return chip;
+    }
+
+    private void toggleCards() {
+        cards.setVisible(!cards.isVisible());
+        change.setText(cards.isVisible() ? "Done" : "Change");
+        change.setIcon(cards.isVisible() ? VaadinIcon.CHECK.create() : VaadinIcon.SLIDERS.create());
+    }
+
+    // one option: title, a plain question, the choice and what the chosen one means
+    private static Div card(String title, String question, Component choice, Span meaning) {
+        Span name = new Span(title);
+        name.addClassName("pl-auto-card-title");
+        Span ask = new Span(question);
+        ask.addClassName("pl-auto-card-question");
+        Div card = new Div(name, ask, choice, meaning);
+        card.addClassName("pl-auto-card");
+        return card;
+    }
+
+    private static Span hint() {
+        Span span = new Span();
+        span.addClassName("pl-auto-card-hint");
+        return span;
     }
 
     // ---------- One step ----------
@@ -771,6 +857,7 @@ class AutoSetupDialog extends Dialog {
             value = initial;
             Span name = new Span(label);
             name.addClassName("pl-auto-seg-label");
+            name.setVisible(!label.isEmpty());
             Div group = new Div();
             group.addClassName("pl-seg-group");
             Map<T, Button> buttons = new LinkedHashMap<>();

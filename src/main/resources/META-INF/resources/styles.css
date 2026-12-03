@@ -1631,3 +1631,264 @@ vaadin-notification-card::part(content) {
 .pl-tier-row .pl-seg-group vaadin-button.pl-seg {
     flex: none;
 }
+
+/* ---------- Belts / pipes you have (TierPicker, user 2026-12-03) ---------- */
+
+.pl-tier-picker {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+}
+
+.pl-tier-picker-head {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+}
+
+.pl-tier-picker-title {
+    font-size: var(--lumo-font-size-s);
+    font-weight: 600;
+    color: var(--pl-text);
+}
+
+.pl-tier-picker-sub {
+    font-size: var(--lumo-font-size-xs);
+    color: var(--pl-muted);
+}
+
+.pl-tier-ladder {
+    display: flex;
+    align-items: flex-end;
+    gap: 3px;
+    padding: 4px;
+    border-radius: 8px;
+    background: var(--pl-tile);
+    border: 1px solid var(--pl-tile-border);
+}
+
+.pl-tier-step {
+    flex: 1;
+    min-width: 34px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 2px;
+    padding: 4px 2px 3px;
+    border-radius: 6px;
+    cursor: pointer;
+    user-select: none;
+}
+
+.pl-tier-step:hover {
+    background: var(--pl-tile-hover);
+}
+
+.pl-tier-step:focus-visible {
+    outline: 2px solid var(--pl-item);
+}
+
+.pl-tier-bar {
+    width: 70%;
+    max-width: 30px;
+    border-radius: 3px 3px 1px 1px;
+    background: var(--pl-tile-border);
+    transition: background 0.15s;
+}
+
+.pl-tier-step.pl-tier-on .pl-tier-bar {
+    background: color-mix(in srgb, var(--pl-item) 55%, transparent);
+}
+
+.pl-tier-step.pl-tier-top .pl-tier-bar {
+    background: var(--pl-item);
+    box-shadow: 0 0 8px color-mix(in srgb, var(--pl-item) 45%, transparent);
+}
+
+.pl-tier-picker-fluid .pl-tier-step.pl-tier-on .pl-tier-bar {
+    background: color-mix(in srgb, var(--pl-fluid) 55%, transparent);
+}
+
+.pl-tier-picker-fluid .pl-tier-step.pl-tier-top .pl-tier-bar {
+    background: var(--pl-fluid);
+    box-shadow: 0 0 8px color-mix(in srgb, var(--pl-fluid) 45%, transparent);
+}
+
+.pl-tier-mk {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--pl-muted);
+    line-height: 1.2;
+}
+
+.pl-tier-step.pl-tier-on .pl-tier-mk {
+    color: var(--pl-text);
+}
+
+.pl-tier-step.pl-tier-top .pl-tier-mk {
+    color: var(--pl-item);
+}
+
+.pl-tier-picker-fluid .pl-tier-step.pl-tier-top .pl-tier-mk {
+    color: var(--pl-fluid);
+}
+
+.pl-tier-rate {
+    font-size: 10px;
+    color: var(--pl-muted);
+    line-height: 1.1;
+}
+
+.pl-tier-popover .pl-tier-picker {
+    width: 100%;
+    min-width: 300px;
+}
+
+/* World panel sections */
+.pl-world-section {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin: 14px 0 4px;
+    padding-top: 10px;
+    border-top: 1px solid var(--pl-tile-border);
+}
+
+.pl-world-section-title {
+    font-size: var(--lumo-font-size-s);
+    font-weight: 700;
+    color: var(--pl-text);
+}
+
+.pl-world-section-hint {
+    font-size: var(--lumo-font-size-xs);
+    color: var(--pl-muted);
+}
+
+.pl-drawer-content .pl-tier-picker {
+    margin: 4px 0;
+}
+
+/* ---------- Auto setup: planned for your game ---------- */
+
+.pl-auto-setup-box {
+    margin-top: 14px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: var(--lumo-contrast-5pct);
+    border: 1px solid var(--pl-tile-border);
+}
+
+.pl-auto-setup-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+}
+
+.pl-auto-setup-title {
+    flex: 1;
+    font-size: var(--lumo-font-size-s);
+    font-weight: 700;
+    color: var(--pl-text);
+}
+
+/* title + Change on top, the chips below over the whole width */
+.pl-auto-chips {
+    order: 3;
+    flex-basis: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.pl-auto-setting {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 5px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: var(--pl-tile);
+    border: 1px solid var(--pl-tile-border);
+    font-size: var(--lumo-font-size-xs);
+    cursor: pointer;
+}
+
+.pl-auto-setting:hover {
+    border-color: var(--pl-item);
+}
+
+.pl-auto-chip-label {
+    color: var(--pl-muted);
+}
+
+.pl-auto-chip-value {
+    color: var(--pl-text);
+    font-weight: 600;
+}
+
+.pl-auto-change {
+    order: 2;
+    margin: -4px 0;
+}
+
+.pl-auto-cards {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    margin-top: 10px;
+}
+
+.pl-auto-cards[hidden] {
+    display: none;
+}
+
+.pl-auto-card {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: var(--pl-panel);
+    border: 1px solid var(--pl-tile-border);
+}
+
+.pl-auto-card-wide {
+    grid-column: 1 / -1;
+}
+
+.pl-auto-card-title {
+    font-size: var(--lumo-font-size-s);
+    font-weight: 700;
+    color: var(--pl-text);
+}
+
+.pl-auto-card-question {
+    margin-top: -4px;
+    font-size: var(--lumo-font-size-xs);
+    color: var(--pl-muted);
+}
+
+.pl-auto-card .pl-auto-seg {
+    gap: 6px;
+}
+
+.pl-auto-card-hint {
+    font-size: var(--lumo-font-size-xs);
+    color: var(--lumo-secondary-text-color);
+    line-height: 1.35;
+}
+
+.pl-auto-tiers {
+    display: grid;
+    grid-template-columns: 3fr 1.3fr;
+    gap: 14px;
+}
+
+@media (max-width: 700px) {
+    .pl-auto-cards, .pl-auto-tiers {
+        grid-template-columns: 1fr;
+    }
+}
