@@ -29,8 +29,13 @@ an optimizing planner like Satisfactory Tools is probably the better fit.
   Auto setup builds a whole chain like "40 Modular Frames per minute" – or as much as you need for "1000 MW of
   power". Choose what happens with left overs: use them in the factory, burn them, sink them or send them out.
 - **Logistics mode (experimental)** – switch a factory from simple belts to real splitters, mergers and junctions.
-  Auto setup lays the manifolds for you, belts and pipes get a tier (with a max tier you choose) and the factory is
-  simulated like in the game: too small belts, backed up lines and machines that stand still show up right away.
+  Auto setup lays the manifolds for you with tidy, short belts that never run through machines, simple splits stay
+  simple (one miner, two smelters = one splitter) and lines that need more than your fastest belt are split side by
+  side. The factory is simulated like in the game: too small belts, backed up lines and machines that stand still
+  show up right away. Switch back to Simple and your layout is kept – change something and only that part is laid
+  again.
+- **Your progress** – tell PioneerLab which miners, belts and pipes you have unlocked (and which alternate recipes),
+  Auto setup plans only with those.
 - **Build cost** – what all the buildings of a factory (or a selection) cost to build.
 - **Plan together** – start a session, send the link and a password to your friends and build the same world at
   the same time. Every change shows up for everybody right away, with the name of who made it floating at the
@@ -38,6 +43,9 @@ an optimizing planner like Satisfactory Tools is probably the better fit.
 - **Factories together** – send what one factory has left to another one, see it all in the overview table.
 - **Select several machines** – Ctrl + click or Ctrl + drag, then move, delete or duplicate them (Ctrl + D).
 - **The details are there** – overclocking, Somersloops, alternate recipes, game settings, power for every factory.
+- **Your worlds are saved** – no account, no password: your world is stored as soon as you change something and is
+  there again on your next visit. Up to 10 worlds and 20 Plan together sessions in the world menu (click the world
+  name), switch with one click. A device code opens the same worlds in another browser.
 - **Save as a file**, undo / redo, light and dark mode, drawn icons or the game's own pictures, an example world
   to look around in.
 
@@ -57,7 +65,8 @@ Then open http://localhost:8080. Two example worlds to try out are in `src/test/
 `example.json` (small) and `example-world.json` (bigger, with linked factories and power). Load them via
 **World → Load** (upload the file or paste the text).
 
-Plan together sessions are stored as json files in `./sessions` (`pioneerlab.sessions.dir`). To host it yourself on
+Plan together sessions and saved worlds are stored as json files in `./sessions` (`pioneerlab.sessions.dir`, the
+worlds in `sessions/private`, the owners in `sessions/profiles`; kept two years, `pioneerlab.worlds.delete-days`). To host it yourself on
 a server (Docker + automatic HTTPS), see [DEPLOY.md](DEPLOY.md).
 
 ## Roadmap
@@ -66,6 +75,8 @@ a server (Docker + automatic HTTPS), see [DEPLOY.md](DEPLOY.md).
 - [x] belt / pipe tier per connection with a warning when it is too slow (logistics mode)
 - [x] splitters and mergers (logistics mode)
 - [x] reuse, burn or sink byproducts in Auto setup
+- [x] worlds saved without an account, several worlds per player
+- [ ] recipe cost multiplier rounded per craft exactly like the game
 - [ ] smart / programmable splitters, priority mergers, storage as buffers
 - [ ] transport type between factories (belt, train, truck, drone)
 - [ ] smarter planning (fewest buildings / least power)
@@ -91,7 +102,7 @@ and how it should work, and I review and test the results.
   generated from community data and the game's Docs file and checked against the Docs with scripts and tests
 - the **ui specific backend parts** that go beyond the core backend and only exist for the editor: connection
   handling, machines without a recipe, auto balance, belt / pipe tiers, the alternate recipe settings, the
-  Plan together sessions and the logistics mode (simulation, layout and belt routing)
+  Plan together sessions, the saved worlds and the logistics mode (simulation, layout and belt routing)
 - most of the tests
 
 If you find a wrong value or a bug, please [open an issue](https://github.com/Waifjyux/PioneerLab/issues/new/choose) and attach your save file
