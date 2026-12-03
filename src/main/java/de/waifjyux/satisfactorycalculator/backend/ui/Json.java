@@ -1,13 +1,14 @@
 package de.waifjyux.satisfactorycalculator.backend.ui;
 
-import tools.jackson.databind.SerializationFeature;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import tools.jackson.databind.json.JsonMapper;
 
-// Shared Jackson mapper for all save classes
+// Shared Jackson mapper for all save classes. Compact, without null fields (user 2026-12-03, logistics factories with
+// 1000 machines: indented json was 2.2x the size, ~1700 characters per machine; same format, old saves still load)
 final class Json {
 
     static final JsonMapper MAPPER = JsonMapper.builder()
-            .enable(SerializationFeature.INDENT_OUTPUT)
+            .changeDefaultPropertyInclusion(incl -> incl.withValueInclusion(JsonInclude.Include.NON_NULL))
             .build();
 
     static String write(Object value) {

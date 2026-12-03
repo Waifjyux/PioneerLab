@@ -1,13 +1,13 @@
 package de.waifjyux.satisfactorycalculator.backend.session;
 
+import de.waifjyux.satisfactorycalculator.backend.ui.SnapshotHistory;
+
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.time.Duration;
 import java.time.Instant;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
@@ -29,7 +29,7 @@ public class PlanSession {
     public static final int MAX_NAME = 24;
     public static final int MAX_PASSWORD = 100;
     private static final int MAX_STEPS = 100;
-    private static final int MAX_HISTORY_CHARS = 2_000_000;
+    private static final int MAX_HISTORY_BYTES = 4_000_000;  // gzip compressed (SnapshotHistory)
     // wrong passwords: after this many from one address within the lock time, that address has to wait (only that
     // one: somebody guessing must not lock out the friends who know the password)
     private static final int MAX_WRONG = 5;
@@ -92,8 +92,8 @@ public class PlanSession {
     private String json;
     private long version;
     private boolean dirty;
-    private final Deque<String> undo = new ArrayDeque<>();
-    private final Deque<String> redo = new ArrayDeque<>();
+    private final SnapshotHistory undo = new SnapshotHistory(MAX_STEPS, MAX_HISTORY_BYTES);
+    private final SnapshotHistory redo = new SnapshotHistory(MAX_STEPS, MAX_HISTORY_BYTES);
     private final List<Member> members = new ArrayList<>();
     // wrong passwords per address (IP): count + time of the first one
     private final Map<String, Wrong> wrong = new HashMap<>();
@@ -279,7 +279,7 @@ public class PlanSession {
         }
         List<Mark> marks = new ArrayList<>();
         String notice = changes(json, newJson, author, marks);
-        push(undo, json);
+        undo.push(json);
         redo.clear();
         set(newJson);
         for (Member m : List.copyOf(members)) {
@@ -307,7 +307,7 @@ public class PlanSession {
         return step(author, redo, undo, "redid a change");
     }
 
-    private boolean step(Member author, Deque<String> from, Deque<String> to, String what) {
+    private boolean step(Member author, SnapshotHistory from, SnapshotHistory to, String what) {
         if (from.isEmpty()) {
             return false;
         }
@@ -323,20 +323,6 @@ public class PlanSession {
         json = newJson;
         version++;
         used();
-    }
-
-    private static void push(Deque<String> history, String state) {
-        history.push(state);
-        int chars = 0;
-        int steps = 0;
-        for (var it = history.iterator(); it.hasNext(); ) {
-            String step = it.next();
-            chars += step.length();
-            steps++;
-            if (steps > MAX_STEPS || chars > MAX_HISTORY_CHARS) {
-                it.remove();
-            }
-        }
     }
 
     // ---------- What was changed ----------

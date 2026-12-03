@@ -1,5 +1,7 @@
 package de.waifjyux.satisfactorycalculator.view;
 
+import de.waifjyux.satisfactorycalculator.backend.ui.SnapshotHistory;
+
 import de.waifjyux.satisfactorycalculator.backend.ui.Connection;
 import de.waifjyux.satisfactorycalculator.backend.ui.Factory;
 import de.waifjyux.satisfactorycalculator.backend.ui.FactoryLink;
@@ -13,9 +15,7 @@ import de.waifjyux.satisfactorycalculator.backend.session.PlanSession;
 import com.vaadin.flow.component.UI;
 import lombok.Getter;
 
-import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Deque;
 import java.util.LinkedHashSet;
 import java.util.Set;
 import java.util.List;
@@ -34,9 +34,10 @@ import java.util.function.Consumer;
 @Getter
 class CalculatorState {
 
-    // undo history: at most this many steps and roughly this much text (a big world is ~100 kB of json)
+    // undo history: at most this many steps and roughly this many bytes (gzip: a big logistics world is ~0.7 MB of
+    // json, ~50 kB compressed)
     private static final int MAX_STEPS = 100;
-    private static final int MAX_HISTORY_CHARS = 1_000_000;
+    private static final int MAX_HISTORY_BYTES = 2_000_000;
 
     // what changed, so the selection bar only rebuilds when the selection changes (keeps focus in its fields).
     // DISPLAY = only how things are shown (icon style), everything that shows pictures is drawn again
@@ -52,8 +53,8 @@ class CalculatorState {
     private Integer selectedBeltId;            // logistics mode: belt / pipe of the factory of the selection
     private Integer selectedPartId;            // logistics mode: splitter / merger / junction
     private final List<Consumer<Change>> listeners = new ArrayList<>();
-    private final Deque<String> undo = new ArrayDeque<>();
-    private final Deque<String> redo = new ArrayDeque<>();
+    private final SnapshotHistory undo = new SnapshotHistory(MAX_STEPS, MAX_HISTORY_BYTES);
+    private final SnapshotHistory redo = new SnapshotHistory(MAX_STEPS, MAX_HISTORY_BYTES);
     private String current;                    // json of the save as it is now (top of the history)
     // machines clicked in the factory of the selection, newest first (Auto balance follows the last clicked neighbour)
     private final List<Integer> recentMachines = new ArrayList<>();
@@ -259,16 +260,6 @@ class CalculatorState {
         undo.push(current);
         redo.clear();
         current = json;
-        int chars = 0;
-        int steps = 0;
-        for (var it = undo.iterator(); it.hasNext(); ) {
-            String step = it.next();
-            chars += step.length();
-            steps++;
-            if (steps > MAX_STEPS || chars > MAX_HISTORY_CHARS) {
-                it.remove();
-            }
-        }
     }
 
     void selectFactory(int factory) {
