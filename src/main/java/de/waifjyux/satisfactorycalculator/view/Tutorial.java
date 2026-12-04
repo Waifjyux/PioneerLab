@@ -123,6 +123,9 @@ class Tutorial extends Div {
     // factory Auto setup built is usually outside the view)
     private static final java.util.Set<String> FIT_AT = java.util.Set.of("More smelters", "You are ready!");
 
+    // when these steps are done nothing stays selected (user 2026-12-04: after "More smelters" no machine is selected)
+    private static final java.util.Set<String> DESELECT_AFTER = java.util.Set.of("More smelters");
+
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
     private final CalculatorState state;
@@ -259,8 +262,14 @@ class Tutorial extends Div {
             step++;
         }
         if (step != before) {
+            boolean deselect = STEPS.subList(before, step).stream().anyMatch(s -> DESELECT_AFTER.contains(s.title()));
             state.setTutorialStep(step);
             render(true);
+            if (deselect) {
+                // after the change that finished the step (not inside its event): nothing selected, the next step
+                // starts with a click on the next machine
+                getUI().ifPresent(ui -> ui.access(state::clearSelection));
+            }
         }
     }
 
