@@ -85,12 +85,18 @@ class Tutorial extends Div {
                     "Drag a Constructor below the smelter, connect it the same way and pick Iron Plate.",
                     s -> constructors(s) >= 1, null,
                     List.of(BUILD_TAB, tile("Constructor"), Target.of(HANDLES), BAR_COMBO, item("Iron Plate")), List.of()),
+            new Step("More smelters",
+                    "The miner makes 60 ore, one smelter only uses 30. Click the smelter and set Machines to 2 with + "
+                            + "in the bar.",
+                    s -> has(s, m -> m.getMachine() == Machines.SMELTER && m.getQuantity() >= 2), null,
+                    List.of(new Target(".react-flow__node[data-id^='m:0:'] .pl-machine", "Smelter"),
+                            new Target(".pl-selection vaadin-integer-field", "^Machines")),
+                    List.of()),
             new Step("Let Auto count",
-                    "The miner makes 60 ore, one smelter uses 30. Click the miner, then the smelter, press Auto -> "
-                            + "Machines + adjust clock speed. Then click the constructor and do the same.",
-                    s -> has(s, m -> m.getMachine() == Machines.SMELTER && m.getQuantity() >= 2)
-                            && has(s, m -> m.getMachine() == Machines.CONSTRUCTOR && m.getQuantity() >= 2), null,
-                    List.of(Target.of(".react-flow__node[data-id^='m:0:'] .pl-machine"),
+                    "Now 60 ingots come out, the constructor uses 30. Click the constructor and press Auto -> "
+                            + "Machines + adjust clock speed: it counts the machines for you.",
+                    s -> has(s, m -> m.getMachine() == Machines.CONSTRUCTOR && m.getQuantity() >= 2), null,
+                    List.of(new Target(".react-flow__node[data-id^='m:0:'] .pl-machine", "Constructor"),
                             new Target(".pl-selection vaadin-button", "^Auto$"),
                             new Target("vaadin-context-menu-item", "^Machines \\+ adjust clock speed$")),
                     List.of()),
@@ -115,7 +121,7 @@ class Tutorial extends Div {
 
     // reached at these steps the view is fitted to everything (the constructor was below the selection bar, the
     // factory Auto setup built is usually outside the view)
-    private static final java.util.Set<String> FIT_AT = java.util.Set.of("Let Auto count", "You are ready!");
+    private static final java.util.Set<String> FIT_AT = java.util.Set.of("More smelters", "You are ready!");
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
