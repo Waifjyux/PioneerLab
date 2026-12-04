@@ -123,8 +123,8 @@ class Tutorial extends Div {
     // factory Auto setup built is usually outside the view)
     private static final java.util.Set<String> FIT_AT = java.util.Set.of("More smelters", "You are ready!");
 
-    // when these steps are done nothing stays selected (user 2026-12-04: after "More smelters" no machine is selected)
-    private static final java.util.Set<String> DESELECT_AFTER = java.util.Set.of("More smelters");
+    // when these steps are done nothing stays selected (user 2026-12-04: after "Make plates" and "More smelters" no machine is selected)
+    private static final java.util.Set<String> DESELECT_AFTER = java.util.Set.of("Make plates", "More smelters");
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
