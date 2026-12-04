@@ -2309,3 +2309,15 @@ vaadin-notification-card::part(content) {
 .pl-recipe-other {
     opacity: 0.6;
 }
+
+/* a press outside the highlighted things was swallowed: the tutorial panel shakes a little */
+.pl-tut-nudge {
+    animation: pl-tut-nudge 0.4s ease-in-out;
+}
+
+@keyframes pl-tut-nudge {
+    0%, 100% { transform: translateX(0); }
+    25% { transform: translateX(-6px); }
+    50% { transform: translateX(5px); }
+    75% { transform: translateX(-3px); }
+}

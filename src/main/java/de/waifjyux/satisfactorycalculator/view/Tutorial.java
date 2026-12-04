@@ -1,6 +1,7 @@
 package de.waifjyux.satisfactorycalculator.view;
 
 import com.vaadin.flow.component.AttachEvent;
+import com.vaadin.flow.component.ClientCallable;
 import com.vaadin.flow.component.DetachEvent;
 import com.vaadin.flow.component.button.Button;
 import com.vaadin.flow.component.button.ButtonVariant;
@@ -15,121 +16,87 @@ import de.waifjyux.satisfactorycalculator.backend.ui.FactoryMachine;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.util.List;
+import java.util.Map;
 import java.util.function.Predicate;
 
 /**
  * Guided tour in a practice world that is never saved ({@link CalculatorState#forTutorial}, address /tutorial): a
- * small panel in the top right corner with one step at a time. Steps with a task go on by themselves as soon as the
- * world shows that it is done (checked after every change), the others have "Next". The button / field the step is
- * about glows (css class set in the browser, also on elements that are drawn later). Close = back to the own world.
+ * small panel in the top right corner with one short step at a time. The thing the step is about glows and is the
+ * only thing that can be clicked (user 2026-12-04: "nothing else can be selected than what is highlighted"): a click
+ * guard in the browser swallows every press outside the glowing elements, the step's extra allowed places and the
+ * tutorial panel (the mouse wheel and dragging empty space to move around still work). A step goes on by itself when
+ * the world shows that it is done (checked after every change) or, for things only the browser knows (a drawer that
+ * was opened), when the browser reports it. Close = back to the own world.
  */
 class Tutorial extends Div {
 
-    // what glows: css selector, optional regex for the trimmed text of the element (buttons)
+    // what glows (and can be clicked): css selector, optional regex for the element's own text (buttons)
     record Target(String selector, String text) {
         static Target of(String selector) {
             return new Target(selector, null);
         }
     }
 
-    // done == null: an explanation with "Next"
-    record Step(String title, String text, Predicate<CalculatorState> done, List<Target> targets) {
+    // done: checked on the world after every change; seen: css selector the browser reports once it matched for a
+    // moment (e.g. the World drawer is open); allow: more places that can be pressed without glowing (handles, ...);
+    // neither done nor seen = the last step
+    record Step(String title, String text, Predicate<CalculatorState> done, String seen, List<Target> targets,
+                List<String> allow) {
     }
 
     private static final Target BUILD_TAB = Target.of(".pl-drawer-left .pl-drawer-tab");
     private static final Target NEW_FACTORY = Target.of(".pl-new-factory");
     private static final Target BAR_COMBO = Target.of(".pl-selection vaadin-combo-box");
+    private static final String HANDLES = ".react-flow__node .react-flow__handle";
+
+    private static Target tile(String name) {
+        return Target.of(".pl-tile[title='" + name + "']");
+    }
 
     static final List<Step> STEPS = List.of(
             new Step("Welcome, pioneer!",
-                    "This tutorial builds a small iron factory with you: miner, smelter, constructors, then a whole "
-                            + "chain planned by Auto setup and the logistics mode. This is a practice world, nothing here "
-                            + "is saved and your own world stays as it is. Close the tutorial any time with the X.",
-                    null, List.of()),
-            new Step("Look around",
-                    "The whole screen is the grid. Drag empty space to move around, the mouse wheel zooms. Panels slide "
-                            + "in from the edges: Build on the left, World on the right, Table at the bottom.",
-                    null, List.of(BUILD_TAB, Target.of(".pl-drawer-tab"))),
+                    "A quick practice round, nothing here is saved. First: move the mouse onto World on the right edge. "
+                            + "Your game settings live there: which miners, belts and pipes you have unlocked.",
+                    null, ".pl-drawer-right:hover", List.of(Target.of(".pl-drawer-right .pl-drawer-tab")), List.of()),
             new Step("Make a factory",
-                    "Move the mouse onto the Build tab on the left edge and click + New factory. A factory is a box on "
-                            + "the grid, everything in it is one place in your game.",
-                    s -> !s.getSave().getFactories().isEmpty(), List.of(BUILD_TAB, NEW_FACTORY)),
+                    "Now Build on the left edge: click + New factory.",
+                    s -> !s.getSave().getFactories().isEmpty(), null, List.of(BUILD_TAB, NEW_FACTORY), List.of()),
             new Step("Place a miner",
-                    "Open Build again and drag a Miner Mk.1 into the factory box. Machines snap to the grid cells.",
-                    s -> has(s, 0, m -> m.getMachine() == Machines.MINER_MK1 || m.getMachine() == Machines.MINER_MK2
-                            || m.getMachine() == Machines.MINER_MK3),
-                    List.of(BUILD_TAB, Target.of(".pl-tile[title='Miner Mk.1']"))),
-            new Step("Mine iron ore",
-                    "The miner is selected, its settings are in the bar at the bottom. Pick Iron Ore as the resource. "
-                            + "A Miner Mk.1 on a normal node makes 60 ore per minute.",
-                    s -> has(s, 0, m -> m.getExtractedResource() == Resource.IRON_ORE), List.of(BAR_COMBO)),
+                    "Drag the Miner Mk.1 from Build into the box.",
+                    s -> has(s, m -> m.getMachine() == Machines.MINER_MK1), null,
+                    List.of(BUILD_TAB, tile("Miner Mk.1")), List.of()),
+            new Step("Mine iron",
+                    "Pick Iron Ore in the bar at the bottom.",
+                    s -> has(s, m -> m.getExtractedResource() == Resource.IRON_ORE), null, List.of(BAR_COMBO), List.of()),
             new Step("Place a smelter",
-                    "Drag a Smelter from Build into the cell below the miner.",
-                    s -> has(s, 0, m -> m.getMachine() == Machines.SMELTER),
-                    List.of(BUILD_TAB, Target.of(".pl-tile[title='Smelter']"))),
+                    "Drag a Smelter into the cell below the miner.",
+                    s -> has(s, m -> m.getMachine() == Machines.SMELTER), null,
+                    List.of(BUILD_TAB, tile("Smelter")), List.of()),
             new Step("Connect them",
-                    "Drag from the ore chip at the bottom of the miner (its output) to the top of the smelter (its "
-                            + "input). The amount is set for you, and the smelter picks its recipe from the belt: Iron Ingot.",
-                    s -> connected(s, Resource.IRON_ORE, Machines.SMELTER), List.of()),
-            new Step("Plates from ingots",
-                    "Place a Constructor below the smelter and connect the ingots to it. Ingots can become plates or "
-                            + "rods, so this time you choose: click the constructor and pick Iron Plate in the bar.",
-                    s -> constructors(s) >= 1,
-                    List.of(BUILD_TAB, Target.of(".pl-tile[title='Constructor']"), BAR_COMBO)),
-            new Step("Rods too",
-                    "Add a second Constructor next to the first one, connect the ingots to it as well and pick Iron Rod. "
-                            + "The smelter now shares its ingots between both belts.",
-                    s -> constructors(s) >= 2,
-                    List.of(BUILD_TAB, Target.of(".pl-tile[title='Constructor']"), BAR_COMBO)),
-            new Step("Read the colors",
-                    "Chips show what goes in and out per minute. Green = fully connected, orange = only partly, yellow "
-                            + "= more than needed (just a hint). One smelter makes 30 ingots, the constructors want 45, "
-                            + "and the miner still has 30 ore left.",
-                    null, List.of(Target.of(".pl-chip"))),
-            new Step("Let Auto count",
-                    "Click the miner, then the smelter, and press Auto next to Machines -> Machines + adjust clock speed. "
-                            + "Auto counts from the neighbour you clicked last: all 60 ore are used, you get 2 smelters.",
-                    s -> has(s, 0, m -> m.getMachine() == Machines.SMELTER && m.getQuantity() >= 2),
-                    List.of(new Target(".pl-selection vaadin-button", "^Auto$"),
-                            new Target("vaadin-context-menu-item", "^Machines \\+ adjust clock speed$"))),
-            new Step("Send the rest out",
-                    "Click the name bar of the factory and press Connect to ports. What is left goes to the output port "
-                            + "at the bottom of the box, from there other factories can take it.",
-                    s -> s.getSave().getFactories().get(0).hasPorts(),
-                    List.of(Target.of(".pl-factory-head"), new Target(".pl-selection vaadin-button", "^Connect to ports$"))),
-            new Step("Now let it plan",
-                    "Building by hand is good to understand it, bigger chains are quicker with Auto setup. Make a second "
-                            + "factory: Build on the left, + New factory.",
-                    s -> s.getSave().getFactories().size() >= 2, List.of(BUILD_TAB, NEW_FACTORY)),
-            new Step("Auto setup",
-                    "With the new factory selected, click Auto setup in the bar. Pick an item, e.g. Reinforced Iron Plate, "
-                            + "and how many per minute. The dialog shows every machine it will build, then press Build.",
-                    s -> s.getSave().getFactories().stream().skip(1).anyMatch(f -> f.getMachines().size() >= 3),
-                    List.of(new Target(".pl-selection vaadin-button", "^Auto setup$"),
-                            new Target("vaadin-button", "^Build \\d+ buildings?$"))),
-            new Step("Logistics mode",
-                    "In the game every machine stands on its own, fed by splitters and mergers. With the factory "
-                            + "selected, switch from Simple to Logistics in the bar: belts, splitters and mergers are laid "
-                            + "for you and the flow is simulated like in the game.",
-                    s -> s.getSave().getFactories().stream().anyMatch(Factory::isLogisticsMode),
-                    List.of(new Target(".pl-selection vaadin-button", "^Logistics$"))),
-            new Step("Belts have tiers",
-                    "Click one of the belts. The bar shows how full it is and the belt tiers Mk.1 to Mk.6: a too small "
-                            + "belt turns yellow and slows everything behind it. Splitters (orange) and mergers (green) can "
-                            + "be dragged from Build and turned.",
-                    s -> s.getSelectedBeltId() != null, List.of()),
-            new Step("Good to know",
-                    "Ctrl + Z undoes anything, also a mode switch. Drag from an output chip of one factory to the input "
-                            + "chip of another to link them. Simple brings the clean view back, your logistics layout is "
-                            + "kept. The ? in the top bar has all keys.",
-                    null, List.of(Target.of(".pl-factory-chip"))),
+                    "Drag from the dot at the bottom of the miner to the top of the smelter. It picks Iron Ingot by itself.",
+                    s -> connected(s, Resource.IRON_ORE, Machines.SMELTER), null, List.of(Target.of(HANDLES)), List.of()),
+            new Step("Make plates",
+                    "Drag a Constructor below the smelter, connect it the same way and pick Iron Plate.",
+                    s -> constructors(s) >= 1, null,
+                    List.of(BUILD_TAB, tile("Constructor"), Target.of(HANDLES), BAR_COMBO), List.of()),
+            new Step("Let it plan",
+                    "Bigger chains are quicker: make a second factory (+ New factory), click Auto setup, pick an item "
+                            + "and press Build.",
+                    s -> s.getSave().getFactories().stream().skip(1).anyMatch(f -> f.getMachines().size() >= 3), null,
+                    List.of(BUILD_TAB, NEW_FACTORY, new Target(".pl-selection vaadin-button", "^Auto setup$"),
+                            new Target("vaadin-button", "^Build \\d+ buildings?$")),
+                    List.of("vaadin-dialog-overlay", "vaadin-dialog")),
+            new Step("Like in the game",
+                    "Switch the factory to Logistics: every machine on its own, with belts, splitters and mergers.",
+                    s -> s.getSave().getFactories().stream().anyMatch(Factory::isLogisticsMode), null,
+                    List.of(new Target(".pl-selection vaadin-button", "^Logistics$")), List.of(".pl-factory-head")),
             new Step("You are ready!",
-                    "That was everything you need. Your own world is waiting: it is saved in this browser by itself. "
-                            + "Have fun building, pioneer!",
-                    null, List.of()));
+                    "Ctrl + Z undoes anything, the ? at the top explains the rest. Your own world is saved by itself. "
+                            + "Have fun building!",
+                    null, null, List.of(), List.of()));
 
     // reached after Auto setup: the view is fitted to all factories
-    private static final String FIT_AT = "Logistics mode";
+    private static final String FIT_AT = "Like in the game";
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
@@ -174,42 +141,95 @@ class Tutorial extends Div {
 
     @Override
     protected void onAttach(AttachEvent event) {
-        // glow: re-applied twice a second, the graph and the selection bar draw their elements again and again
+        // glow + click guard + "seen", all from window.plTut (set with every step)
         getElement().executeJs("""
-                if (!window.plTutTimer) {
-                  window.plTutTimer = setInterval(() => {
+                const panel = this;
+                const own = e => [...e.childNodes].filter(n => n.nodeName !== 'VAADIN-TOOLTIP').map(n => n.textContent).join('').trim();
+                // always fine: the tutorial, dropdowns of fields, menus, notifications, zoom buttons
+                const always = ['.pl-tut', 'vaadin-combo-box-overlay', 'vaadin-combo-box-item', 'vaadin-select-overlay',
+                    'vaadin-select-item', 'vaadin-context-menu-overlay', 'vaadin-context-menu-item', 'vaadin-notification-card',
+                    '.react-flow__controls'];
+                const allowed = (e, pan) => {
+                    const t = window.plTut || {allow: []};
+                    const list = always.concat(t.allow || []).concat(pan ? ['.react-flow__pane'] : []);
+                    return e.composedPath().some(n => n instanceof Element
+                        && (n.classList.contains('pl-tut-glow') || list.some(s => { try { return n.matches(s) } catch (x) { return false } })));
+                };
+                const nudge = () => {
+                    panel.classList.remove('pl-tut-nudge'); void panel.offsetWidth; panel.classList.add('pl-tut-nudge');
+                };
+                if (window.plTutGuard) {
+                    window.plTutGuard.forEach(([type, fn]) => window.removeEventListener(type, fn, true));
+                }
+                window.plTutGuard = [];
+                const guard = (type, pan) => {
+                    const fn = e => {
+                        if (!window.plTut || allowed(e, pan)) return;
+                        e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
+                        if (type === 'pointerdown') nudge();
+                    };
+                    window.addEventListener(type, fn, {capture: true, passive: false});
+                    window.plTutGuard.push([type, fn]);
+                };
+                // pressing on empty space moves the view (allowed), a click there would select / deselect (not)
+                ['pointerdown', 'mousedown', 'touchstart'].forEach(type => guard(type, true));
+                ['click', 'dblclick', 'contextmenu', 'dragstart'].forEach(type => guard(type, false));
+                // keys: delete, undo, copy ... only while typing in a field
+                const keys = e => {
+                    if (!window.plTut) return;
+                    const typing = e.composedPath().some(n => n instanceof Element && (n.matches('input, textarea')));
+                    if (!typing && (e.key === 'Delete' || e.key === 'Backspace' || e.ctrlKey || e.metaKey)) {
+                        e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
+                    }
+                };
+                window.addEventListener('keydown', keys, true);
+                window.plTutGuard.push(['keydown', keys]);
+
+                clearInterval(window.plTutTimer);
+                let seenFor = 0;
+                window.plTutTimer = setInterval(() => {
+                    const t = window.plTut || {targets: []};
                     const want = new Set();
-                    // own text only: the tooltip of a Vaadin button is a child element with its text
-                    const text = e => [...e.childNodes].filter(n => n.nodeName !== 'VAADIN-TOOLTIP').map(n => n.textContent).join('').trim();
-                    for (const t of (window.plTutTargets || [])) {
-                      const re = t.text ? new RegExp(t.text) : null;
-                      document.querySelectorAll(t.selector).forEach(e => {
-                        if (!re || re.test(text(e))) want.add(e);
-                      });
+                    for (const target of t.targets) {
+                        const re = target.text ? new RegExp(target.text) : null;
+                        document.querySelectorAll(target.selector).forEach(e => { if (!re || re.test(own(e))) want.add(e); });
                     }
                     document.querySelectorAll('.pl-tut-glow').forEach(e => { if (!want.has(e)) e.classList.remove('pl-tut-glow'); });
                     want.forEach(e => e.classList.add('pl-tut-glow'));
-                  }, 500);
-                }""");
-        targets();
+                    // a step the browser has to report: matched for about half a second
+                    seenFor = t.seen && document.querySelector(t.seen) ? seenFor + 1 : 0;
+                    if (seenFor === 2) panel.$server.seen(t.step);
+                }, 250);""");
+        sendStep();
     }
 
     @Override
     protected void onDetach(DetachEvent event) {
-        getElement().executeJs("window.plTutTargets = []; clearInterval(window.plTutTimer); window.plTutTimer = null; "
+        getElement().executeJs("window.plTut = null; clearInterval(window.plTutTimer); window.plTutTimer = null; "
+                + "(window.plTutGuard || []).forEach(([type, fn]) => window.removeEventListener(type, fn, true)); "
+                + "window.plTutGuard = null; "
                 + "document.querySelectorAll('.pl-tut-glow').forEach(e => e.classList.remove('pl-tut-glow'))");
     }
 
-    // a task step is done: go on (several at once when the world already shows the next ones, e.g. the recipe that
-    // was picked by itself when connecting)
+    // the browser saw what the step asked for (e.g. the World drawer was opened)
+    @ClientCallable
+    private void seen(int step) {
+        if (step == state.getTutorialStep() && STEPS.get(step).seen() != null) {
+            state.setTutorialStep(Math.min(step + 1, STEPS.size() - 1));
+            render(true);
+            check();
+        }
+    }
+
+    // a task step is done: go on (several at once when the world already shows the next ones)
     private void check() {
         int step = state.getTutorialStep();
         int before = step;
-        while (step < STEPS.size() && STEPS.get(step).done() != null && done(STEPS.get(step), state)) {
+        while (step < STEPS.size() - 1 && STEPS.get(step).done() != null && done(STEPS.get(step), state)) {
             step++;
         }
         if (step != before) {
-            state.setTutorialStep(Math.min(step, STEPS.size() - 1));
+            state.setTutorialStep(step);
             render(true);
         }
     }
@@ -242,26 +262,19 @@ class Tutorial extends Div {
 
         Div buttons = new Div();
         buttons.addClassName("pl-tut-buttons");
-        if (index > 0) {
+        if (index > 0 && index < STEPS.size() - 1) {
             Button back = new Button("Back", e -> go(index - 1));
             back.addThemeVariants(ButtonVariant.LUMO_TERTIARY, ButtonVariant.LUMO_SMALL);
             buttons.add(back);
         }
-        if (step.done() != null) {
-            Span waiting = new Span(VaadinIcon.HAND.create(), new Span("Your turn, goes on by itself"));
-            waiting.addClassName("pl-tut-waiting");
-            Button skip = new Button("Skip", e -> go(index + 1));
-            skip.addThemeVariants(ButtonVariant.LUMO_TERTIARY, ButtonVariant.LUMO_SMALL);
-            skip.setTooltipText("Go on without doing it (later steps may need it)");
-            buttons.add(waiting, skip);
-        } else if (index < STEPS.size() - 1) {
-            Button next = new Button("Next", VaadinIcon.ARROW_RIGHT.create(), e -> {
+        if (index < STEPS.size() - 1) {
+            Button skip = new Button("Skip", e -> {
                 go(index + 1);
                 check();
             });
-            next.setIconAfterText(true);
-            next.addThemeVariants(ButtonVariant.LUMO_PRIMARY, ButtonVariant.LUMO_SMALL);
-            buttons.add(next);
+            skip.addThemeVariants(ButtonVariant.LUMO_TERTIARY, ButtonVariant.LUMO_SMALL);
+            skip.setTooltipText("Go on without doing it (later steps may need it)");
+            buttons.add(skip);
         } else {
             Button finish = new Button("Back to my world", VaadinIcon.CHECK.create(), e -> leave());
             finish.addThemeVariants(ButtonVariant.LUMO_PRIMARY, ButtonVariant.LUMO_SMALL);
@@ -273,19 +286,24 @@ class Tutorial extends Div {
         getElement().getClassList().remove("pl-tut-solved");
         if (solved) {
             getElement().executeJs("void this.offsetWidth; this.classList.add('pl-tut-solved')");
+            minimized = false;
+            getElement().getClassList().remove("pl-tut-min");
             if (step.title().equals(FIT_AT)) {
                 // the factory Auto setup just built is usually outside the view: show everything
                 getElement().executeJs("setTimeout(() => window.dispatchEvent(new Event('pl-fit-view')), 300)");
             }
-            minimized = false;
-            getElement().getClassList().remove("pl-tut-min");
         }
-        targets();
+        sendStep();
     }
 
-    private void targets() {
+    // what the browser needs for this step; the last step guards nothing (the world is free to look at)
+    private void sendStep() {
         int index = Math.min(state.getTutorialStep(), STEPS.size() - 1);
-        getElement().executeJs("window.plTutTargets = JSON.parse($0)", JSON.writeValueAsString(STEPS.get(index).targets()));
+        Step step = STEPS.get(index);
+        boolean last = index == STEPS.size() - 1;
+        String json = last ? "null" : JSON.writeValueAsString(Map.of("step", index, "targets", step.targets(),
+                "allow", step.allow(), "seen", step.seen() == null ? "" : step.seen()));
+        getElement().executeJs("window.plTut = JSON.parse($0)", json);
     }
 
     // back to the own world, the practice world is gone
@@ -296,14 +314,15 @@ class Tutorial extends Div {
 
     // ---------- Checks on the world ----------
 
-    private static boolean has(CalculatorState s, int factory, Predicate<FactoryMachine> test) {
+    // a machine in the first factory
+    private static boolean has(CalculatorState s, Predicate<FactoryMachine> test) {
         List<Factory> factories = s.getSave().getFactories();
-        return factories.size() > factory && factories.get(factory).getMachines().stream().anyMatch(test);
+        return !factories.isEmpty() && factories.getFirst().getMachines().stream().anyMatch(test);
     }
 
     // a belt of this resource goes into a machine of this type (first factory)
     private static boolean connected(CalculatorState s, Resource resource, Machines target) {
-        Factory f = s.getSave().getFactories().get(0);
+        Factory f = s.getSave().getFactories().getFirst();
         for (Connection c : f.getConnections()) {
             if (c.resource() == resource && c.toMachineId() >= 0) {
                 FactoryMachine to = f.getMachine(c.toMachineId());
@@ -317,7 +336,7 @@ class Tutorial extends Div {
 
     // constructors in the first factory that get ingots and have a recipe
     private static long constructors(CalculatorState s) {
-        Factory f = s.getSave().getFactories().get(0);
+        Factory f = s.getSave().getFactories().getFirst();
         return f.getMachines().stream()
                 .filter(m -> m.getMachine() == Machines.CONSTRUCTOR && m.getRecipe() != null)
                 .filter(m -> f.getConnections().stream().anyMatch(c -> c.toMachineId() == m.getId()
