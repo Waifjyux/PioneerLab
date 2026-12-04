@@ -2148,3 +2148,159 @@ vaadin-notification-card::part(content) {
         grid-template-columns: 1fr;
     }
 }
+
+/* ---------- Tutorial (practice world at /tutorial, view/Tutorial) ---------- */
+
+.pl-help-tutorial {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    margin-bottom: 18px;
+    padding: 12px 14px;
+    border: 1px solid var(--pl-border);
+    border-left: 3px solid var(--lumo-primary-color);
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--lumo-primary-color) 8%, transparent);
+    font-size: var(--lumo-font-size-s);
+    color: var(--lumo-secondary-text-color);
+}
+
+.pl-help-tutorial > div {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    flex: 1;
+}
+
+.pl-help-tutorial vaadin-button {
+    flex: none;
+}
+
+.pl-tut {
+    position: absolute;
+    top: 14px;
+    right: 40px;
+    z-index: 6; /* above the selection bar, below the drawers (10) */
+    width: 340px;
+    max-width: calc(100% - 80px);
+    background: var(--pl-panel);
+    border: 1px solid var(--pl-border);
+    border-left: 3px solid var(--lumo-primary-color);
+    border-radius: 10px;
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
+    color: var(--pl-text);
+    font-family: var(--lumo-font-family, sans-serif);
+    overflow: hidden;
+}
+
+.pl-tut-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 6px 4px 12px;
+}
+
+.pl-tut-name {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-weight: 700;
+    font-size: var(--lumo-font-size-s);
+}
+
+.pl-tut-name vaadin-icon {
+    width: 16px;
+    height: 16px;
+    color: var(--lumo-primary-color);
+}
+
+.pl-tut-counter {
+    margin-left: auto;
+    font-size: 12px;
+    color: var(--lumo-secondary-text-color);
+    font-variant-numeric: tabular-nums;
+}
+
+.pl-tut-track {
+    height: 3px;
+    background: var(--lumo-contrast-10pct);
+}
+
+.pl-tut-progress {
+    height: 100%;
+    background: var(--lumo-primary-color);
+    transition: width 0.4s ease-out;
+}
+
+.pl-tut-body {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px 14px 10px;
+}
+
+.pl-tut-min .pl-tut-body {
+    display: none;
+}
+
+.pl-tut-title {
+    font-weight: 700;
+    font-size: var(--lumo-font-size-m);
+}
+
+.pl-tut-text {
+    font-size: var(--lumo-font-size-s);
+    line-height: 1.45;
+    color: var(--lumo-secondary-text-color);
+}
+
+.pl-tut-buttons {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 2px;
+}
+
+.pl-tut-buttons > :last-child {
+    margin-left: auto;
+}
+
+.pl-tut-buttons > .pl-tut-waiting {
+    margin-left: auto;
+}
+
+.pl-tut-waiting {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 12px;
+    color: var(--lumo-primary-text-color);
+}
+
+.pl-tut-waiting vaadin-icon {
+    width: 14px;
+    height: 14px;
+}
+
+/* the last task was done: short green flash */
+.pl-tut-solved {
+    animation: pl-tut-solved 0.9s ease-out;
+}
+
+@keyframes pl-tut-solved {
+    0% { box-shadow: 0 0 0 3px var(--pl-green), 0 8px 28px rgba(0, 0, 0, 0.35); border-left-color: var(--pl-green); }
+    100% { box-shadow: 0 0 0 0 transparent, 0 8px 28px rgba(0, 0, 0, 0.35); }
+}
+
+/* what the current step is about (set in the browser by Tutorial) */
+.pl-tut-glow {
+    outline: 2px solid var(--lumo-primary-color) !important;
+    outline-offset: 2px;
+    border-radius: 6px;
+    animation: pl-tut-glow 1.4s ease-in-out infinite;
+}
+
+@keyframes pl-tut-glow {
+    0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--lumo-primary-color) 55%, transparent); }
+    50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--lumo-primary-color) 0%, transparent); }
+}

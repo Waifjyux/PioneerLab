@@ -142,6 +142,11 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
         }
         shown = true;
         shownParameter = parameter;
+        if ("tutorial".equals(parameter)) {
+            // practice world, never stored (help dialog -> Start the tutorial)
+            show(CalculatorState.forTutorial(false));
+            return;
+        }
         if (parameter.startsWith("w/")) {
             String worldId = PlanSessions.normalize(parameter.substring(2));
             PrivateWorld world = worldId == null ? null : worlds.open(profile, worldId);
@@ -228,6 +233,9 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
         // top bar, below it the grid with the drawers and the selection bar on top
         Div stage = new Div(graph, new WorldPanel(state), new TablePanel(state), new SelectionBar(state, this::openAutoSetup, this::duplicateSelection, this::logisticsAction));
         stage.addClassName("pl-stage");
+        if (state.isTutorial()) {
+            stage.add(new Tutorial(state));
+        }
         add(new TopBar(state, sessions, worlds), stage);
         getElement().getClassList().set("pl-plan-mode", state.isPlanTogether());
 

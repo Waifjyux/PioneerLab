@@ -88,7 +88,13 @@ class TopBar extends Div {
         worldButton.getElement().setAttribute("tabindex", "0");
         worldButton.getElement().setAttribute("title", "Your worlds and sessions: switch, new world, delete");
         Popover worldMenu = new Popover();
-        worldMenu.setTarget(worldButton);
+        if (state.isTutorial()) {
+            // the practice world is not one of the own worlds: no menu, just a label
+            arrow.setVisible(false);
+            worldButton.getElement().setAttribute("title", "Practice world of the tutorial, nothing here is saved");
+        } else {
+            worldMenu.setTarget(worldButton);
+        }
         worldMenu.setPosition(PopoverPosition.BOTTOM_START);
         worldMenu.addThemeVariants(PopoverVariant.LUMO_ARROW);
         worldMenu.setAriaLabel("Your worlds");
@@ -151,6 +157,7 @@ class TopBar extends Div {
                 : "Plan one world together with friends, live");
         plan.addClickListener(e -> new PlanTogetherDialog(state, sessions, worlds).open());
         members.addClassName("pl-topbar-members");
+        plan.setVisible(!state.isTutorial());
         if (state.isPlanTogether()) {
             state.addPresenceListener(this, this::updateMembers);
             updateMembers();
@@ -182,7 +189,10 @@ class TopBar extends Div {
                         updateChoices();
                     }
                 });
-        // the help opens by itself on the first visit of a browser
+        // the help opens by itself on the first visit of a browser (not in the tutorial, it explains itself)
+        if (state.isTutorial()) {
+            return;
+        }
         getElement().executeJs("try { const seen = localStorage.getItem('pl-help-seen'); "
                         + "localStorage.setItem('pl-help-seen', '1'); return !seen } catch (e) { return false }")
                 .then(Boolean.class, first -> {

@@ -81,6 +81,9 @@ class CalculatorState {
     private PrivateWorlds worlds;
     private Profile profile;
     private boolean limitWarned;
+    // practice world of the tutorial (not stored) and the step the player is at
+    private boolean tutorial;
+    private int tutorialStep;
 
     record RemoteMark(PlanSession.Mark mark, long version, long time) {
     }
@@ -88,6 +91,7 @@ class CalculatorState {
     private static final String GAME_PICTURES = "pl-game-pictures";
     private static final String PLAN_STATES = "pl-plan-states";
     private static final String WORLD_STATES = "pl-world-states";
+    private static final String TUTORIAL_STATE = "pl-tutorial-state";
 
     CalculatorState() {
         setSave(new FactorySave("My save"));
@@ -110,6 +114,29 @@ class CalculatorState {
         state.worlds = worlds;
         state.profile = profile;
         return state;
+    }
+
+    // the practice world of the tutorial: never stored (no PrivateWorlds), kept in the browser session so a reload
+    // keeps the progress; fresh = start again from an empty world (button in the help dialog)
+    static CalculatorState forTutorial(boolean fresh) {
+        VaadinSession session = VaadinSession.getCurrent();
+        CalculatorState state = (CalculatorState) session.getAttribute(TUTORIAL_STATE);
+        if (state == null || fresh) {
+            state = new CalculatorState();
+            state.tutorial = true;
+            state.setSave(new FactorySave("Tutorial"));
+            session.setAttribute(TUTORIAL_STATE, state);
+        }
+        return state;
+    }
+
+    // the tutorial is closed: its world is thrown away
+    static void endTutorial() {
+        VaadinSession.getCurrent().setAttribute(TUTORIAL_STATE, null);
+    }
+
+    void setTutorialStep(int step) {
+        tutorialStep = step;
     }
 
     // the state of an opened private world (kept in the browser session with its undo history); loaded again when the

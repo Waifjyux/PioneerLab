@@ -65,7 +65,7 @@ class HelpDialog extends Dialog {
         if (setup != null) {
             add(firstSetup(state, setup));
         }
-        add(steps, colors, keys);
+        add(tutorialBox(state), steps, colors, keys);
 
         // the static guide (also what search engines find), opened in a new tab
         Anchor guide = new Anchor("guide.html", "Guide");
@@ -94,8 +94,26 @@ class HelpDialog extends Dialog {
         Button ok = new Button("Let's build", e -> close());
         ok.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
         // in a Plan together session the example would replace the world of everybody
-        example.setVisible(!state.isPlanTogether());
+        example.setVisible(!state.isPlanTogether() && !state.isTutorial());
         getFooter().add(links, example, ok);
+    }
+
+    // the guided tour: a practice world that is never saved, can be closed at any time
+    private Div tutorialBox(CalculatorState state) {
+        Span title = new Span(VaadinIcon.ACADEMY_CAP.create(), new Span(state.isTutorial() ? "You are in the tutorial" : "New here? Take the tutorial"));
+        title.addClassName("pl-help-title");
+        Span text = new Span("Build a small iron factory step by step: place machines, connect them, let Auto setup plan "
+                + "a chain and switch to the logistics mode. It runs in a practice world that is not saved, your own "
+                + "world stays as it is. Close it any time.");
+        Button start = new Button(state.isTutorial() ? "Start again" : "Start the tutorial", VaadinIcon.PLAY.create(), e -> {
+            CalculatorState.forTutorial(true);
+            close();
+            getUI().ifPresent(ui -> ui.getPage().setLocation("/tutorial"));
+        });
+        start.addThemeVariants(ButtonVariant.LUMO_PRIMARY, ButtonVariant.LUMO_SMALL);
+        Div box = new Div(new Div(title, text), start);
+        box.addClassName("pl-help-tutorial");
+        return box;
     }
 
     static void loadExample(CalculatorState state) {
