@@ -49,6 +49,11 @@ class Tutorial extends Div {
     private static final Target BAR_COMBO = Target.of(".pl-selection vaadin-combo-box");
     private static final String HANDLES = ".react-flow__node .react-flow__handle";
 
+    // an entry in an open dropdown (the others can not be clicked)
+    private static Target item(String name) {
+        return new Target("vaadin-combo-box-item", "^" + name);  // plain names, no regex characters
+    }
+
     private static Target tile(String name) {
         return Target.of(".pl-tile[title='" + name + "']");
     }
@@ -67,7 +72,8 @@ class Tutorial extends Div {
                     List.of(BUILD_TAB, tile("Miner Mk.1")), List.of()),
             new Step("Mine iron",
                     "Pick Iron Ore in the bar at the bottom.",
-                    s -> has(s, m -> m.getExtractedResource() == Resource.IRON_ORE), null, List.of(BAR_COMBO), List.of()),
+                    s -> has(s, m -> m.getExtractedResource() == Resource.IRON_ORE), null,
+                    List.of(BAR_COMBO, item("Iron Ore")), List.of()),
             new Step("Place a smelter",
                     "Drag a Smelter into the cell below the miner.",
                     s -> has(s, m -> m.getMachine() == Machines.SMELTER), null,
@@ -78,25 +84,38 @@ class Tutorial extends Div {
             new Step("Make plates",
                     "Drag a Constructor below the smelter, connect it the same way and pick Iron Plate.",
                     s -> constructors(s) >= 1, null,
-                    List.of(BUILD_TAB, tile("Constructor"), Target.of(HANDLES), BAR_COMBO), List.of()),
+                    List.of(BUILD_TAB, tile("Constructor"), Target.of(HANDLES), BAR_COMBO, item("Iron Plate")), List.of()),
+            new Step("Let Auto count",
+                    "The miner makes 60 ore, one smelter uses 30. Click the miner, then the smelter, press Auto -> "
+                            + "Machines + adjust clock speed. Then click the constructor and do the same.",
+                    s -> has(s, m -> m.getMachine() == Machines.SMELTER && m.getQuantity() >= 2)
+                            && has(s, m -> m.getMachine() == Machines.CONSTRUCTOR && m.getQuantity() >= 2), null,
+                    List.of(Target.of(".react-flow__node[data-id^='m:0:'] .pl-machine"),
+                            new Target(".pl-selection vaadin-button", "^Auto$"),
+                            new Target("vaadin-context-menu-item", "^Machines \\+ adjust clock speed$")),
+                    List.of()),
+            new Step("Like in the game",
+                    "Click the name bar of the factory and switch it to Logistics: every machine on its own, with "
+                            + "belts, splitters and mergers like you build them.",
+                    s -> s.getSave().getFactories().getFirst().isLogisticsMode(), null,
+                    List.of(Target.of(".react-flow__node[data-id='f:0'] .pl-factory-head"),
+                            new Target(".pl-selection vaadin-button", "^Logistics$")), List.of()),
             new Step("Let it plan",
                     "Bigger chains are quicker: make a second factory (+ New factory), click Auto setup, pick an item "
                             + "and press Build.",
                     s -> s.getSave().getFactories().stream().skip(1).anyMatch(f -> f.getMachines().size() >= 3), null,
                     List.of(BUILD_TAB, NEW_FACTORY, new Target(".pl-selection vaadin-button", "^Auto setup$"),
                             new Target("vaadin-button", "^Build \\d+ buildings?$")),
-                    List.of("vaadin-dialog-overlay", "vaadin-dialog")),
-            new Step("Like in the game",
-                    "Switch the factory to Logistics: every machine on its own, with belts, splitters and mergers.",
-                    s -> s.getSave().getFactories().stream().anyMatch(Factory::isLogisticsMode), null,
-                    List.of(new Target(".pl-selection vaadin-button", "^Logistics$")), List.of(".pl-factory-head")),
+                    // any item in the Auto setup dialog
+                    List.of("vaadin-dialog-overlay", "vaadin-dialog", "vaadin-combo-box-item")),
             new Step("You are ready!",
                     "Ctrl + Z undoes anything, the ? at the top explains the rest. Your own world is saved by itself. "
                             + "Have fun building!",
                     null, null, List.of(), List.of()));
 
-    // reached after Auto setup: the view is fitted to all factories
-    private static final String FIT_AT = "Like in the game";
+    // reached at these steps the view is fitted to everything (the constructor was below the selection bar, the
+    // factory Auto setup built is usually outside the view)
+    private static final java.util.Set<String> FIT_AT = java.util.Set.of("Let Auto count", "You are ready!");
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
@@ -144,15 +163,20 @@ class Tutorial extends Div {
         // glow + click guard + "seen", all from window.plTut (set with every step)
         getElement().executeJs("""
                 const panel = this;
-                const own = e => [...e.childNodes].filter(n => n.nodeName !== 'VAADIN-TOOLTIP').map(n => n.textContent).join('').trim();
+                const own = e => [...e.childNodes].filter(n => (n.nodeType === 1 || n.nodeType === 3) && n.nodeName !== 'VAADIN-TOOLTIP').map(n => n.textContent).join('').trim();
                 // always fine: the tutorial, dropdowns of fields, menus, notifications, zoom buttons
-                const always = ['.pl-tut', 'vaadin-combo-box-overlay', 'vaadin-combo-box-item', 'vaadin-select-overlay',
+                const always = ['.pl-tut', 'vaadin-combo-box-overlay', 'vaadin-select-overlay',
                     'vaadin-select-item', 'vaadin-context-menu-overlay', 'vaadin-context-menu-item', 'vaadin-notification-card',
                     '.react-flow__controls'];
                 const allowed = (e, pan) => {
                     const t = window.plTut || {allow: []};
                     const list = always.concat(t.allow || []).concat(pan ? ['.react-flow__pane'] : []);
-                    return e.composedPath().some(n => n instanceof Element
+                    const path = e.composedPath();
+                    const matches = n => list.some(s => { try { return n.matches(s) } catch (x) { return false } });
+                    // an entry of a dropdown counts on its own (the list sits inside the glowing field)
+                    const item = path.find(n => n instanceof Element && n.nodeName === 'VAADIN-COMBO-BOX-ITEM');
+                    if (item) return item.classList.contains('pl-tut-glow') || matches(item);
+                    return path.some(n => n instanceof Element
                         && (n.classList.contains('pl-tut-glow') || list.some(s => { try { return n.matches(s) } catch (x) { return false } })));
                 };
                 const nudge = () => {
@@ -288,7 +312,7 @@ class Tutorial extends Div {
             getElement().executeJs("void this.offsetWidth; this.classList.add('pl-tut-solved')");
             minimized = false;
             getElement().getClassList().remove("pl-tut-min");
-            if (step.title().equals(FIT_AT)) {
+            if (FIT_AT.contains(step.title())) {
                 // the factory Auto setup just built is usually outside the view: show everything
                 getElement().executeJs("setTimeout(() => window.dispatchEvent(new Event('pl-fit-view')), 300)");
             }
