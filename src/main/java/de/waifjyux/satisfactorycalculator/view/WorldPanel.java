@@ -188,7 +188,7 @@ class WorldPanel extends Div {
             ConfirmDialogs.confirm("Start a new world?", state.isPlanTogether()
                             ? "The world is emptied for everybody in the session (Undo brings it back)."
                             : "This world is emptied (Undo brings it back).", "New world",
-                    () -> state.setSave(new FactorySave(state.isPlanTogether() ? state.getSave().getName() : "My world")));
+                    () -> state.setSave(FactorySave.newWorld(state.isPlanTogether() ? state.getSave().getName() : "My world")));
         });
         newSave.setTooltipText(state.isPlanTogether() ? "Empties the world of the session"
                 : "An empty world next to this one, switch in the world menu (next to the world name)");

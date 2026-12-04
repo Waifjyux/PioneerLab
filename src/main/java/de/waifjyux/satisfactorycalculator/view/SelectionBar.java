@@ -608,10 +608,17 @@ class SelectionBar extends Div {
         return type.getRecipeType().getSimpleName().endsWith("Fuels");
     }
 
-    // only the recipes that fit the connections of the machine (what goes in and out) are offered
+    // the recipes that fit the connections of the machine (what goes in and out) come first, then the others: picking
+    // one of those changes the belts below (Factory.follow, top to bottom), belts that can not follow are removed
     private Component recipeField(FactoryMachine machine) {
         Factory factory = state.getFactory();
-        List<MachineRecipe> recipes = new java.util.ArrayList<>(factory.getMatchingRecipes(machine.getId(), state.getSettings()));
+        List<MachineRecipe> matching = factory.getMatchingRecipes(machine.getId(), state.getSettings());
+        List<MachineRecipe> recipes = new java.util.ArrayList<>(matching);
+        machine.getMachine().getRecipes().stream()
+                .filter(r -> state.getSettings().isAllowed(r) && !matching.contains(r))
+                .sorted(java.util.Comparator.comparing((MachineRecipe r) -> r.getRecipe().isAltRecipe())
+                        .thenComparing(r -> r.getRecipe().name()))
+                .forEach(recipes::add);
         // a chosen alternate recipe stays, even if alternates were turned off afterwards
         if (machine.getRecipe() != null && !recipes.contains(machine.getRecipe())) {
             recipes.addFirst(machine.getRecipe());
@@ -620,12 +627,20 @@ class SelectionBar extends Div {
         recipe.setPlaceholder(isFuel(machine.getMachine()) ? "Pick a fuel…" : "Pick a recipe…");
         recipe.setItems(recipes);
         recipe.setItemLabelGenerator(Format::recipeName);
-        recipe.setRenderer(new ComponentRenderer<>(SelectionBar::recipeItem));
+        recipe.setRenderer(new ComponentRenderer<>(r -> {
+            Component item = recipeItem(r);
+            if (!matching.contains(r) && r != machine.getRecipe()) {
+                // does not fit the belts that are there: they change / go away
+                ((Div) item).addClassName("pl-recipe-other");
+                ((Div) item).getElement().setAttribute("title", "Does not fit the belts: the belts below follow, belts that can not are removed");
+            }
+            return item;
+        }));
         recipe.getStyle().set("--vaadin-combo-box-overlay-width", "420px");
         recipe.setWidth("230px");
-        if (recipes.size() < machine.getMachine().getRecipes().size()) {
-            recipe.setTooltipText(recipes.size() + " of " + machine.getMachine().getRecipes().size()
-                    + " recipes fit the connections");
+        if (matching.size() < recipes.size()) {
+            recipe.setTooltipText(matching.size() + " of " + recipes.size() + " recipes fit the connections (on top), "
+                    + "the others change the belts");
         }
         recipe.setValue(machine.getRecipe());
         recipe.addValueChangeListener(e -> {
@@ -633,11 +648,24 @@ class SelectionBar extends Div {
                 return;
             }
             live(machine).setRecipe(e.getValue());
-            removedConnectionsNotice(state.getFactory().removeInvalidConnections());
-            state.getFactory().fitConnections(machine.getId(), state.getSettings());
+            changedBelow(machine.getId());
             state.dataChanged();
         });
         return recipe;
+    }
+
+    // after a recipe / resource change: the belts below follow (top to bottom), what can not is removed, amounts fit
+    private void changedBelow(int machineId) {
+        Factory factory = state.getFactory();
+        java.util.Set<Integer> followed = factory.follow(machineId, state.getSettings());
+        removedConnectionsNotice(factory.removeInvalidConnections());
+        factory.fitConnections(machineId, state.getSettings());
+        followed.forEach(id -> factory.fitConnections(id, state.getSettings()));
+        if (!followed.isEmpty()) {
+            long open = followed.stream().map(factory::getMachine).filter(FactoryMachine::isOpen).count();
+            Notifications.info(followed.size() + (followed.size() == 1 ? " machine below changed" : " machines below changed")
+                    + " its recipe" + (open > 0 ? ", " + open + " to pick again" : ""));
+        }
     }
 
     // name + "[icon] 30 → [icon] 30" per minute
@@ -669,11 +697,20 @@ class SelectionBar extends Div {
         Factory factory = state.getFactory();
         ComboBox<Resource> resource = new ComboBox<>();
         resource.setPlaceholder("Pick a resource…");
-        resource.setItems(factory.getMatchingResources(machine.getId()));
+        // fitting resources first, then the others (the belts below follow, see recipeField)
+        List<Resource> matching = factory.getMatchingResources(machine.getId());
+        List<Resource> resources = new java.util.ArrayList<>(matching);
+        machine.getMachine().as(MachineResourceExtraction.class).getValidResources().stream()
+                .filter(r -> !matching.contains(r)).forEach(resources::add);
+        resource.setItems(resources);
         resource.setItemLabelGenerator(Resource::getDisplayName);
         resource.setRenderer(new ComponentRenderer<>(r -> {
             Span item = new Span(Icons.image(r, 20), new Span(r.getDisplayName()));
             item.addClassName("pl-resource-item");
+            if (!matching.contains(r)) {
+                item.addClassName("pl-recipe-other");
+                item.getElement().setAttribute("title", "Does not fit the belts: the belts below follow, belts that can not are removed");
+            }
             return item;
         }));
         resource.setWidth("200px");
@@ -683,8 +720,7 @@ class SelectionBar extends Div {
                 return;
             }
             live(machine).setExtractedResource(e.getValue());
-            removedConnectionsNotice(state.getFactory().removeInvalidConnections());
-            state.getFactory().fitConnections(machine.getId(), state.getSettings());
+            changedBelow(machine.getId());
             state.dataChanged();
         });
         return resource;

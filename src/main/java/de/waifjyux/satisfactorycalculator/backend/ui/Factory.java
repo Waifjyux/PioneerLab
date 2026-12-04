@@ -735,6 +735,76 @@ public class Factory {
         connections.remove(connection);
     }
 
+    // Top to bottom (user 2026-12-04: miner copper -> smelter, then the miner could not be changed any more): after the
+    // recipe / resource of a machine changed, a belt that carried something it no longer makes takes the new product
+    // instead (when exactly one product of the same kind fits) and the machine on the other end follows: its recipe is
+    // picked again from its belts (exactly one fits -> set, several -> it stays open). That goes on downwards. A target
+    // for which no recipe would fit keeps its recipe, the old belt is then removed by removeInvalidConnections.
+    // Returns the ids of the machines whose recipe was changed / cleared (simple mode only, logistics derives its
+    // connections from the belts).
+    public Set<Integer> follow(int machineId, GameSettings settings) {
+        Set<Integer> changed = new java.util.LinkedHashSet<>();
+        if (logistics != null) {
+            return changed;
+        }
+        java.util.Deque<Integer> queue = new java.util.ArrayDeque<>(List.of(machineId));
+        Set<Integer> visited = new java.util.HashSet<>();
+        while (!queue.isEmpty()) {
+            int id = queue.poll();
+            FactoryMachine source = findMachine(id);
+            if (!visited.add(id) || source == null || source.isOpen()) {
+                continue;
+            }
+            Set<Resource> made = source.getOutputsPerMinute(settings).keySet();
+            for (Connection c : List.copyOf(connections)) {
+                if (c.fromMachineId() != id || made.contains(c.resource()) || !connections.contains(c)) {
+                    continue;
+                }
+                List<Resource> candidates = made.stream()
+                        .filter(r -> r.isFluid() == c.resource().isFluid())
+                        .filter(r -> connections.stream().noneMatch(o -> o.fromMachineId() == id
+                                && o.toMachineId() == c.toMachineId() && o.resource() == r))
+                        .toList();
+                if (candidates.size() != 1) {
+                    continue;
+                }
+                Resource now = candidates.getFirst();
+                Connection retyped = new Connection(id, c.toMachineId(), now, c.amountPerMinute());
+                FactoryMachine target = c.toMachineId() == PORT ? null : findMachine(c.toMachineId());
+                if (c.toMachineId() != PORT && target == null) {
+                    continue;
+                }
+                connections.set(connections.indexOf(c), retyped);
+                if (target == null || target.isOpen() || target.consumes(now)) {
+                    continue;
+                }
+                // the target follows when some recipe takes everything that comes in now (its belts further down are
+                // not asked: they follow in the next round or are removed)
+                Set<Resource> in = connectedResources(target.getId(), false);
+                List<MachineRecipe> byInputs = !target.getMachine().hasRecipes() ? List.of()
+                        : target.getMachine().getRecipes().stream()
+                        .filter(r -> settings == null || settings.isAllowed(r))
+                        .filter(r -> resources(r.getRecipe().inputs()).containsAll(in))
+                        .toList();
+                if (byInputs.isEmpty()) {
+                    connections.set(connections.indexOf(retyped), c);
+                    continue;
+                }
+                MachineRecipe before = target.getRecipe();
+                target.setRecipe(null);
+                List<MachineRecipe> full = getMatchingRecipes(target.getId(), settings);
+                // exactly one also makes what goes out -> that one; else exactly one by the inputs; else it stays open
+                target.setRecipe(full.size() == 1 ? full.getFirst()
+                        : full.isEmpty() && byInputs.size() == 1 ? byInputs.getFirst() : null);
+                if (target.getRecipe() != before) {
+                    changed.add(target.getId());
+                }
+                queue.add(target.getId());
+            }
+        }
+        return changed;
+    }
+
     // Removes connections whose resource is no longer produced / needed (e.g. after a recipe change), returns how many
     public int removeInvalidConnections() {
         int before = connections.size();

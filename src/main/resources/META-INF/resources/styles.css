@@ -2304,3 +2304,8 @@ vaadin-notification-card::part(content) {
     0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--lumo-primary-color) 55%, transparent); }
     50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--lumo-primary-color) 0%, transparent); }
 }
+
+/* recipe / resource that does not fit the belts (picking it changes them, SelectionBar.recipeField) */
+.pl-recipe-other {
+    opacity: 0.6;
+}

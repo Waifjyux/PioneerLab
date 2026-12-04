@@ -35,6 +35,15 @@ public class FactorySave {
         this.name = name;
     }
 
+    // a new world of a player: starts like a new game (user 2026-12-04: Miner Mk.1, belts and pipes Mk.1 unlocked);
+    // old saves without tiers keep "everything" (null)
+    public static FactorySave newWorld(String name) {
+        FactorySave save = new FactorySave(name);
+        save.settings.setMaxBelt(de.waifjyux.satisfactorycalculator.backend.resource.Transport.BELT_MK1);
+        save.settings.setMaxPipe(de.waifjyux.satisfactorycalculator.backend.resource.Transport.PIPE_MK1);
+        return save;
+    }
+
     public Factory addFactory(String name, int gridX, int gridY) {
         Factory factory = new Factory(name, gridX, gridY);
         factories.add(factory);

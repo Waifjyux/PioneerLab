@@ -101,7 +101,7 @@ class PlanTogetherDialog extends Dialog {
                 password.setInvalid(true);
                 return;
             }
-            FactorySave world = takeWorld.getValue() ? state.getSave() : new FactorySave("Our world");
+            FactorySave world = takeWorld.getValue() ? state.getSave() : FactorySave.newWorld("Our world");
             if (!worlds.canAddTogether(worlds.profile(Owner.key()), "")) {
                 Notifications.error("You are in " + PrivateWorlds.MAX_TOGETHER + " Plan together sessions already. "
                         + "Leave one in the world menu (next to the world name) first.");

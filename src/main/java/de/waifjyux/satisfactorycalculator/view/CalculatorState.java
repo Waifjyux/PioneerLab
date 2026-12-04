@@ -94,7 +94,7 @@ class CalculatorState {
     private static final String TUTORIAL_STATE = "pl-tutorial-state";
 
     CalculatorState() {
-        setSave(new FactorySave("My save"));
+        setSave(FactorySave.newWorld("My save"));
     }
 
     // the state of this visitor, created on the first visit
@@ -124,7 +124,7 @@ class CalculatorState {
         if (state == null || fresh) {
             state = new CalculatorState();
             state.tutorial = true;
-            state.setSave(new FactorySave("Tutorial"));
+            state.setSave(FactorySave.newWorld("Tutorial"));
             session.setAttribute(TUTORIAL_STATE, state);
         }
         return state;
@@ -181,7 +181,7 @@ class CalculatorState {
         try {
             loaded = FactorySave.fromJson(json);
         } catch (RuntimeException ex) {
-            loaded = new FactorySave("My world");
+            loaded = FactorySave.newWorld("My world");
         }
         save = loaded;
         undo.clear();
@@ -231,7 +231,7 @@ class CalculatorState {
     // a new (empty) private world, opened right away; the limit message as LimitException
     static String createWorld(PrivateWorlds worlds, CalculatorState from) {
         Profile profile = from.profile != null ? from.profile : worlds.profileOrCreate(Owner.ensure());
-        return worlds.create(profile, new FactorySave("My world").toJson(), "My world").getId();
+        return worlds.create(profile, FactorySave.newWorld("My world").toJson(), "My world").getId();
     }
 
     // the state of this visitor in a Plan together session, null if not logged in there yet (in this browser session)
