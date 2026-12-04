@@ -376,6 +376,7 @@ html.pl-light[theme] {
     grid-area: 1 / 1;
     display: flex;
     align-items: center;
+    justify-content: center;  /* the slot is as wide as the wider set: the narrower one sits in the middle */
     gap: 8px;
 }
 
@@ -1940,6 +1941,27 @@ vaadin-notification-card::part(content) {
 
 .pl-tier-step:hover {
     background: var(--pl-tile-hover);
+}
+
+.pl-tier-step.pl-tier-off {
+    opacity: 0.3;
+    cursor: not-allowed;
+    background: none;
+}
+
+.pl-tier-step.pl-tier-off .pl-tier-bar {
+    background: repeating-linear-gradient(45deg, var(--pl-tile-border) 0 3px, transparent 3px 6px);
+    box-shadow: none;
+}
+
+.pl-tier-check-why {
+    font-size: 14px;
+    color: var(--pl-text);
+    margin: 0 0 8px;
+}
+
+.pl-tier-check .pl-tier-picker {
+    margin-top: 10px;
 }
 
 .pl-tier-step:focus-visible {

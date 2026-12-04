@@ -21,6 +21,7 @@ class Staircase<T> extends Div {
     private final Span summary = new Span();
     private final Function<T, String> summaryText;
     private T value;
+    private T minimum;
 
     // shortName = "Mk.2", rate = the number under it, tooltip = whole text, summary = text next to the title;
     // stepPx = how much each bar is higher than the one before
@@ -52,7 +53,7 @@ class Staircase<T> extends Div {
             step.getElement().setAttribute("role", "button");
             step.getElement().setAttribute("tabindex", "0");
             step.addClickListener(e -> {
-                if (t != value) {
+                if (t != value && !below(t)) {
                     setValue(t);
                     onChange.accept(t);
                 }
@@ -72,6 +73,19 @@ class Staircase<T> extends Div {
             step.getElement().getClassList().set("pl-tier-top", t == tier);
         });
         summary.setText(summaryText.apply(tier));
+    }
+
+    // tiers below the minimum are greyed out and can not be picked (too small for a factory, logistics switch)
+    void setMinimum(T min) {
+        minimum = min;
+        steps.forEach((t, step) -> {
+            step.getElement().getClassList().set("pl-tier-off", below(t));
+            step.getElement().setAttribute("aria-disabled", below(t) ? "true" : "false");
+        });
+    }
+
+    private boolean below(T tier) {
+        return minimum != null && tiers.indexOf(tier) < tiers.indexOf(minimum);
     }
 
     T getValue() {

@@ -22,9 +22,13 @@ an optimizing planner like Satisfactory Tools is probably the better fit.
 
 ## Features
 
+- **A short tutorial** – a guided tour in a practice world that is not saved: one miner, a few smelters and
+  constructors, Auto balance, the logistics mode and Auto setup, step by step. Start it from the "?" in the top bar,
+  close it any time.
 - **Build like in the game** – factories are boxes on a grid, machines snap into cells, belts and pipes have
   90° corners. Hover a belt to see which belt tier you need.
-- **Connect first, the recipe follows** – link a miner to a smelter and it picks Iron Ingot by itself.
+- **Connect first, the recipe follows** – link a miner to a smelter and it picks Iron Ingot by itself. Change the
+  ore of the miner later and the machines below follow (Copper Ore -> Copper Ingot).
 - **One click for the right numbers** – Auto balance sets the number of machines (and the exact clock speed),
   Auto setup builds a whole chain like "40 Modular Frames per minute" – or as much as you need for "1000 MW of
   power". Choose what happens with left overs: use them in the factory, burn them, sink them or send them out.
@@ -33,9 +37,10 @@ an optimizing planner like Satisfactory Tools is probably the better fit.
   simple (one miner, two smelters = one splitter) and lines that need more than your fastest belt are split side by
   side. The factory is simulated like in the game: too small belts, backed up lines and machines that stand still
   show up right away. Switch back to Simple and your layout is kept – change something and only that part is laid
-  again.
+  again. If your belts are too slow for a factory, PioneerLab tells you which tier you need and lays it again with a
+  faster one.
 - **Your progress** – tell PioneerLab which miners, belts and pipes you have unlocked (and which alternate recipes),
-  Auto setup plans only with those.
+  Auto setup plans only with those. New worlds start like a new game: Mk.1 belts and pipes.
 - **Build cost** – what all the buildings of a factory (or a selection) cost to build.
 - **Plan together** – start a session, send the link and a password to your friends and build the same world at
   the same time. Every change shows up for everybody right away, with the name of who made it floating at the

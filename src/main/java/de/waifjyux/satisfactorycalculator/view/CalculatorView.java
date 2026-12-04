@@ -673,8 +673,10 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
                 }
                 if (factory.getLogisticsSave() != null) {
                     backToLogistics(index, factory);
+                    checkTiers(index, factory, null);
                     return;
                 }
+                Factory simple = factory.copy();
                 LogisticsBuilder.toLogistics(factory, settings, true);
                 factory.refresh(settings);
                 int moves = makeRoom(factory);
@@ -682,6 +684,10 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
                 Notifications.success("Logistics mode: " + factory.getLogistics().getBelts().size() + " belts / pipes"
                         + (parts > 0 ? ", " + parts + " splitters / mergers" : "")
                         + (moves > 0 ? " (factory moved to make room)" : ""));
+                state.dataChanged();
+                state.selectFactory(index);
+                checkTiers(index, factory, simple);
+                return;
             }
             case "simple" -> {
                 factory.refresh(settings);
@@ -710,6 +716,11 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
                 factory.refresh(settings);
                 int moves = makeRoom(factory);
                 Notifications.success("Belts laid again" + (moves > 0 ? " (factory moved to make room)" : ""));
+                state.dataChanged();
+                state.selectFactory(index);
+                // the picked tiers may still be too slow (user 2026-12-04): the same check as after the switch
+                checkTiers(index, factory, null);
+                return;
             }
             default -> {
                 return;
@@ -717,6 +728,66 @@ public class CalculatorView extends Div implements HasUrlParameter<String> {
         }
         state.dataChanged();
         state.selectFactory(index);
+    }
+
+    // After switching to the logistics mode (user 2026-12-04): are the belts / pipes the factory was laid with fast
+    // enough? (a single machine connector needs more than the tier carries, or some belt is too small). If not, a
+    // dialog offers the faster tiers (too slow ones greyed out); "Lay belts" lays the factory again with them, cancel
+    // keeps it as it is. simple = the factory before the switch (laid again from it, arranged like a fresh switch),
+    // null = a kept layout (laid again in place like "Lay belts again")
+    private void checkTiers(int index, Factory factory, Factory simple) {
+        GameSettings settings = state.getSettings();
+        if (!factory.isLogisticsMode() || factory.getMachines().isEmpty()) {
+            return;
+        }
+        var lx = factory.getLogistics();
+        Transport beltLimit = lx.getMaxBelt() == null ? Transport.BELT_MK6 : lx.getMaxBelt();
+        Transport pipeLimit = lx.getMaxPipe() == null ? Transport.PIPE_MK2 : lx.getMaxPipe();
+        var beltNeed = de.waifjyux.satisfactorycalculator.backend.logistics.LogisticsTiers.belt(factory, settings);
+        var pipeNeed = de.waifjyux.satisfactorycalculator.backend.logistics.LogisticsTiers.pipe(factory, settings);
+        boolean beltShort = de.waifjyux.satisfactorycalculator.backend.logistics.LogisticsTiers.tooSmall(beltNeed, beltLimit);
+        boolean pipeShort = de.waifjyux.satisfactorycalculator.backend.logistics.LogisticsTiers.tooSmall(pipeNeed, pipeLimit);
+        if (lx.getResult() != null) {
+            for (LogisticsSimulation.BeltFlow flow : lx.getResult().belts().values()) {
+                if (flow.tooSmall() && flow.resource() != null) {
+                    if (flow.resource().isFluid()) {
+                        pipeShort = true;
+                    } else {
+                        beltShort = true;
+                    }
+                }
+            }
+        }
+        // the fastest tier is short too: nothing to pick
+        beltShort &= beltLimit != Transport.BELT_MK6;
+        pipeShort &= pipeLimit != Transport.PIPE_MK2;
+        if (!beltShort && !pipeShort) {
+            return;
+        }
+        new TierCheckDialog(beltNeed, pipeNeed, beltLimit, pipeLimit, beltShort, pipeShort, (belt, pipe) -> {
+            int at = state.getSave().getFactories().indexOf(factory);
+            if (at < 0 || !factory.isLogisticsMode()) {
+                Notifications.info("The factory changed meanwhile, nothing was done");
+                return;
+            }
+            SelectionBar.setWorldTiers(settings, belt, pipe);
+            if (lxPrompt != null) {
+                lxPrompt.close();
+                lxPrompt = null;
+            }
+            if (simple == null) {
+                logisticsAction(at, "rebuild");
+                return;
+            }
+            factory.replaceContent(simple.copy());
+            LogisticsBuilder.toLogistics(factory, settings, true);
+            factory.refresh(settings);
+            int moves = makeRoom(factory);
+            Notifications.success("Belts laid again with " + belt.getShortName() + " belts / " + pipe.getShortName()
+                    + " pipes" + (moves > 0 ? " (factory moved to make room)" : ""));
+            state.dataChanged();
+            state.selectFactory(at);
+        }).open();
     }
 
     // Back to a kept logistics layout (user 2026-12-03): the changed sections are laid again right away (prepared in
